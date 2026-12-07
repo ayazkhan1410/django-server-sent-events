@@ -1,8 +1,8 @@
 import asyncio
 
-from django.http import StreamingHttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 
-from .channels import BROADCAST, get_admin_channel, user_channel
+from .channels import get_admin_channel
 from .managers import manager
 from .publishers import format_sse
 
@@ -12,14 +12,13 @@ HEARTBEAT_SECONDS = 15
 async def stream(request):
     """GET /api/realtime/stream/ - the endpoint EventSource connects to."""
     user = await request.auser()
-    channels = [BROADCAST]
-    if user.is_authenticated:
-        channels.append(user_channel(user.pk))
-        try:
-            # Admins and their team members share the admin's channel.
-            channels.append(get_admin_channel(user))
-        except ValueError:
-            pass  # a user with no admin: broadcast + own channel only
+    if not user.is_authenticated:
+        return HttpResponse(status=401)
+    try:
+        # Admins and their team members share the admin's channel.
+        channels = [get_admin_channel(user)]
+    except ValueError:
+        return HttpResponse(status=403)  # a user with no admin has no team stream
 
     async def events():
         sub = manager.subscribe(*channels)
