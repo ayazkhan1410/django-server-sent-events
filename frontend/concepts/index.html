@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SSE Lab redesign concepts</title>
+<style>
+  body { margin: 0; font: 15px/24px system-ui, sans-serif; background: #e9eaec; color: #17181a; }
+  header { max-width: 1320px; margin: 0 auto; padding: 40px 32px 8px; }
+  h1 { margin: 0; font-size: 28px; line-height: 36px; font-weight: 500; }
+  header p { color: #4f535a; margin: 8px 0 0; max-width: 72ch; }
+  .list { max-width: 1320px; margin: 0 auto; padding: 24px 32px 64px; display: grid; gap: 32px; }
+  .c { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 32px; align-items: center; background: #fff; border-radius: 20px; padding: 20px; }
+  .frame { display: block; aspect-ratio: 1440 / 900; overflow: hidden; border-radius: 12px; position: relative; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08); }
+  iframe { position: absolute; top: 0; left: 0; width: 1440px; height: 900px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  h2 { font-size: 22px; line-height: 28px; font-weight: 500; margin: 0 0 8px; }
+  .c p { margin: 0 0 12px; color: #4f535a; }
+  dl { display: grid; grid-template-columns: 96px 1fr; gap: 6px 16px; margin: 16px 0 20px; font-size: 14px; line-height: 20px; }
+  dt { color: #7a7e86; } dd { margin: 0; }
+  .open { display: inline-flex; height: 40px; align-items: center; padding: 0 16px; border-radius: 8px; background: #17181a; color: #fff; text-decoration: none; }
+  .open + .open { background: none; color: #17181a; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); margin-left: 8px; }
+  @media (max-width: 900px) { .c { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SSE Lab, three directions</h1>
+  <p>Each concept keeps every feature of the current app: sign in and sign up, adding, editing and deleting profiles, team members with roles (admin tools appear with "View as admin"), and the live stream with connection status, channels, the event log and Clear. The stream is simulated: another teammate adds a profile every few seconds, so you can watch the live updates land.</p>
+</header>
+<div class="list">
+  <section class="c">
+    <a class="frame" href="a-rolodex.html"><iframe src="a-rolodex.html" tabindex="-1" title="Rolodex preview" loading="lazy"></iframe></a>
+    <div>
+      <h2>A. Rolodex</h2>
+      <p>The team's sources as a rolodex. You flip through ruled index cards in 3D with the arrow keys, the scroll wheel or a drag, and the open card's details sit beside it.</p>
+      <dl><dt>Feels</dt><dd>Tactile, orderly, quick</dd><dt>Palette</dt><dd>Cool light grey, paper cards with blue rules and a red top line, cobalt for actions</dd><dt>Type</dt><dd>Familjen Grotesk</dd><dt>3D</dt><dd>The card file, nowhere else</dd></dl>
+      <a class="open" href="a-rolodex.html">Open concept A</a><a class="open" href="a-rolodex.html?admin">View as admin</a>
+    </div>
+  </section>
+  <section class="c">
+    <a class="frame" href="b-multiviewer.html"><iframe src="b-multiviewer.html" tabindex="-1" title="Multiviewer preview" loading="lazy"></iframe></a>
+    <div>
+      <h2>B. Multiviewer</h2>
+      <p>A broadcast control-room wall. Every profile is a monitor, and when a teammate adds one, it takes the big program monitor with a red tally light. Events run down the side as a rundown with broadcast timecode.</p>
+      <dl><dt>Feels</dt><dd>Alert, steady, broadcast-grade</dd><dt>Palette</dt><dd>Graphite, with red and green used only as tally lights</dd><dt>Type</dt><dd>Schibsted Grotesk</dd><dt>Motion</dt><dd>Tally lights and the program monitor swapping</dd></dl>
+      <a class="open" href="b-multiviewer.html">Open concept B</a><a class="open" href="b-multiviewer.html?admin">View as admin</a>
+    </div>
+  </section>
+  <section class="c">
+    <a class="frame" href="c-signal.html"><iframe src="c-signal.html" tabindex="-1" title="Signal preview" loading="lazy"></iframe></a>
+    <div>
+      <h2>C. Signal</h2>
+      <p>An instrument for the stream itself. The last minute is drawn as a 3D ribbon: heartbeats tick, profile changes stand tall with who did what, and everything drifts back into depth. Drag to turn it, hover a marker to read the payload.</p>
+      <dl><dt>Feels</dt><dd>Exact, calm, a little scientific</dd><dt>Palette</dt><dd>Cool light ink, deep teal only for profile changes</dd><dt>Type</dt><dd>IBM Plex Sans, Plex Mono for times</dd><dt>3D</dt><dd>The time ribbon</dd></dl>
+      <a class="open" href="c-signal.html">Open concept C</a><a class="open" href="c-signal.html?admin">View as admin</a>
+    </div>
+  </section>
+</div>
+<script>
+  // Scale each 1440 × 900 preview to its frame.
+  const fit = () => document.querySelectorAll(".frame").forEach((f) => (f.querySelector("iframe").style.transform = `scale(${f.clientWidth / 1440})`));
+  addEventListener("resize", fit); fit();
+</script>
+</body>
+</html>

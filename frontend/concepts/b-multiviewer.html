@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SSE Lab, concept B: Multiviewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  /* Direction
+     Product: a shared watchlist of public profiles a small team follows, updated live for everyone.
+     Character: alert, steady, broadcast-grade.
+     World: a TV control room at night, the multiviewer wall the team watches.
+     Moment: the wall. Each profile is a monitor; whatever just changed takes the big program monitor with a red tally.
+     Signature: the tally light on each monitor, and broadcast timecode on every event. */
+  :root {
+    --deep: #0f0f10; --page: #141415; --tile: #19191b; --raised: #232325; --line: rgb(237 237 237 / 0.08);
+    --text: #ededed; --text-2: #a1a1a6; --muted: #85858b;
+    --program: #e5484d; --preview: #3fb67a; --wait: #d6a235;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --f: "Schibsted Grotesk", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; color-scheme: dark; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 14px/20px var(--f); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
+  [hidden] { display: none !important; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .top { height: 56px; display: flex; align-items: center; gap: 32px; padding: 0 24px; background: var(--deep); border-bottom: 1px solid var(--line); }
+  .wordmark { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .wordmark i { display: grid; grid-template-columns: repeat(2, 7px); gap: 2px; }
+  .wordmark i b { width: 7px; height: 5px; border-radius: 1px; background: var(--text-2); }
+  .wordmark i b:first-child { background: var(--program); }
+  .nav { display: flex; gap: 4px; }
+  .nav a { text-decoration: none; color: var(--text-2); padding: 6px 12px; border-radius: 8px; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .nav a:hover { color: var(--text); }
+  .nav a[aria-current] { color: var(--text); background: var(--raised); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06); }
+  .right { margin-left: auto; display: flex; align-items: center; gap: 16px; color: var(--text-2); }
+  .conn { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 12px 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--tile); color: var(--text); transition: background-color 150ms var(--ease); }
+  .conn:hover { background: var(--raised); }
+  .tally-dot { width: 10px; height: 6px; border-radius: 2px; background: var(--muted); transition: background-color 200ms var(--ease); }
+  .conn[data-state="live"] .tally-dot { background: var(--preview); }
+  .conn[data-state="wait"] .tally-dot { background: var(--wait); }
+  .btn { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); display: inline-flex; align-items: center; gap: 8px; transition: background-color 150ms var(--ease), transform 120ms var(--ease); }
+  .btn:hover { background: #2c2c2f; }
+  .btn:active { transform: scale(0.98); }
+  .btn.light { background: var(--text); color: var(--page); border-color: transparent; }
+  .btn.light:hover { background: #fff; }
+  .btn.ghost { background: none; border-color: transparent; color: var(--text-2); }
+  .btn.ghost:hover { background: var(--raised); color: var(--text); }
+  .btn.danger:hover { color: #ff8a8d; }
+
+  .room { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: calc(100vh - 56px); }
+  .wall-wrap { padding: 24px; }
+  .wall { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+
+  .mon { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--deep); border: 1px solid var(--line); overflow: hidden; cursor: pointer; transition: border-color 200ms var(--ease); animation: on 420ms var(--ease) both; }
+  @keyframes on { from { opacity: 0; } }
+  .wall.calm .mon { animation: none; }
+  .wall.calm .mon.program { animation: on 300ms var(--ease) both; }
+  .mon:hover { border-color: rgb(237 237 237 / 0.18); }
+  .mon::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: transparent; transition: background-color 300ms var(--ease); z-index: 2; }
+  .mon[data-tally="program"]::before { background: var(--program); }
+  .mon[data-tally="preview"]::before { background: var(--preview); }
+  .pic { position: absolute; inset: 0; display: grid; place-items: center; }
+  .pic .glyph { width: 28px; height: 28px; color: #3a3a3e; }
+  .pic .yt { width: 44px; height: 30px; border-radius: 8px; background: #2a2a2d; display: grid; place-items: center; }
+  .pic .yt::after { content: ""; border-left: 11px solid #6a6a70; border-top: 7px solid transparent; border-bottom: 7px solid transparent; margin-left: 3px; }
+  .pic .bar { position: absolute; left: 12px; right: 12px; bottom: 40px; height: 2px; background: #2a2a2d; border-radius: 1px; }
+  .pic .bar i { display: block; height: 100%; width: var(--p); background: #55555b; border-radius: 1px; }
+  .pic .say { font-size: 22px; line-height: 26px; font-weight: 500; color: #4a4a4f; letter-spacing: -0.01em; padding: 0 16px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .umd { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 24px; display: flex; align-items: center; gap: 8px; z-index: 2; }
+  .umd b { font-weight: 500; font-size: 13px; background: rgb(0 0 0 / 0.75); padding: 2px 8px; border-radius: 4px; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .umd span { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .umd svg { width: 12px; height: 12px; }
+
+  /* the program monitor: big, with the profile's details */
+  .mon.program { grid-column: span 2; grid-row: span 2; cursor: default; }
+  .mon.program .pic .say { font-size: 44px; line-height: 48px; color: #5a5a60; }
+  .mon.program .pic .yt { width: 88px; height: 60px; border-radius: 16px; }
+  .mon.program .pic .yt::after { border-left-width: 22px; border-top-width: 14px; border-bottom-width: 14px; }
+  .mon.program .glyph { width: 56px; height: 56px; }
+  .slate { position: absolute; left: 0; right: 0; bottom: 0; padding: 48px 20px 16px; background: linear-gradient(transparent, rgb(15 15 16 / 0.92) 45%); z-index: 2; }
+  .slate .meta { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
+  .slate .meta svg { width: 14px; height: 14px; }
+  .slate h1 { margin: 4px 0 2px; font-size: 28px; line-height: 34px; font-weight: 500; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .slate a { color: var(--text-2); text-decoration: none; font-size: 13px; }
+  .slate a:hover { color: var(--text); text-decoration: underline; }
+  .slate .row { display: flex; align-items: flex-end; gap: 16px; }
+  .slate .acts { margin-left: auto; display: flex; gap: 8px; flex: none; }
+  .onair { position: absolute; top: 14px; left: 16px; z-index: 2; font-size: 12px; color: var(--text-2); display: flex; gap: 8px; align-items: center; }
+  .onair b { font-weight: 500; color: #fff; background: var(--program); padding: 1px 8px; border-radius: 4px; }
+  .slate form { display: flex; gap: 8px; margin-top: 8px; }
+
+  .field { flex: 1; min-width: 0; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); padding: 0 12px; outline: none; transition: border-color 150ms var(--ease); }
+  .field::placeholder { color: var(--muted); }
+  .field:focus { border-color: rgb(237 237 237 / 0.35); }
+
+  /* empty slot = add a profile */
+  .slot { aspect-ratio: 16 / 9; border-radius: 10px; border: 1px dashed rgb(237 237 237 / 0.16); padding: 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; }
+  .slot label { font-weight: 500; }
+  .slot form { display: flex; gap: 8px; }
+  .slot .btn { flex: none; }
+  .err { color: #ff8a8d; font-size: 13px; min-height: 18px; margin: 0; }
+
+  /* rundown */
+  .rundown { background: var(--deep); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .rd-head { padding: 20px 20px 12px; display: flex; align-items: baseline; justify-content: space-between; }
+  .rd-head h2, .crew h2 { font-size: 15px; font-weight: 500; margin: 0; }
+  .rd-head span { color: var(--muted); }
+  .chans { padding: 0 20px 12px; display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+  .chans span { background: var(--tile); border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; }
+  .rd { list-style: none; margin: 0; padding: 0 12px; overflow: auto; flex: 1; max-height: 52vh; }
+  .rd li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 2px 12px; padding: 10px 8px; border-top: 1px solid var(--line); }
+  .rd li.fresh { animation: on 300ms var(--ease) both; }
+  .tc { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .rd .what { display: flex; align-items: center; gap: 8px; }
+  .rd .what i { width: 8px; height: 5px; border-radius: 1px; background: var(--muted); flex: none; }
+  .rd .what[data-e="connected"] i { background: var(--preview); }
+  .rd .what[data-e^="profile"] i { background: var(--program); }
+  .rd .note { grid-column: 2; color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rd-empty { color: var(--muted); padding: 24px 20px; margin: 0; }
+  .crew { padding: 20px; border-top: 1px solid var(--line); }
+  .crew ul { list-style: none; margin: 12px 0 0; padding: 0; }
+  .crew li { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+  .crew .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crew .role { font-size: 12px; color: var(--muted); }
+  .crew .role.admin { color: var(--text); }
+  .crew .role.inactive { color: #ff8a8d; }
+  .crew form { display: grid; gap: 8px; margin-top: 12px; }
+
+  /* live page */
+  .live { padding: 24px; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; }
+  .panel { background: var(--tile); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .panel h2 { font-size: 15px; font-weight: 500; margin: 0 0 16px; display: flex; justify-content: space-between; }
+  .bigstate { font-size: 24px; line-height: 32px; display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .bigstate .tally-dot { width: 16px; height: 10px; }
+  .bigstate[data-state="live"] .tally-dot { background: var(--preview); }
+  .bigstate[data-state="wait"] .tally-dot { background: var(--wait); }
+  .panel .btn.light { width: 100%; justify-content: center; height: 40px; }
+  .panel p { color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { text-align: left; font-weight: 400; color: var(--muted); font-size: 13px; padding-bottom: 8px; }
+  td { border-top: 1px solid var(--line); padding: 10px 0; }
+  th:first-child, td:first-child { width: 110px; } th:nth-child(2), td:nth-child(2) { width: 160px; }
+  td code { font: 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-2); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link { background: none; border: 0; padding: 0; color: var(--text-2); text-decoration: underline; }
+  .link:hover { color: var(--text); }
+
+  /* sign in: a dark wall with one live monitor */
+  .auth { min-height: 100vh; display: grid; place-items: center; padding: 24px; position: relative; overflow: hidden; }
+  .auth .backwall { position: absolute; inset: -12px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; opacity: 0.5; }
+  .auth .backwall i { aspect-ratio: 16 / 9; border-radius: 10px; background: var(--deep); border: 1px solid var(--line); }
+  .auth form { position: relative; width: 400px; max-width: 100%; background: var(--tile); border: 1px solid var(--line); border-radius: 16px; padding: 28px; box-shadow: 0 24px 64px rgb(0 0 0 / 0.5); }
+  .auth form::before { content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 3px; border-radius: 0 0 2px 2px; background: var(--preview); }
+  .auth h1 { font-size: 24px; line-height: 32px; font-weight: 500; margin: 0 0 20px; }
+  .auth label { display: block; color: var(--text-2); font-size: 13px; margin-bottom: 14px; }
+  .auth .field { display: block; width: 100%; height: 40px; margin-top: 6px; color: var(--text); }
+  .auth .btn.light { width: 100%; justify-content: center; height: 44px; margin-top: 6px; }
+  .auth .switch { text-align: center; color: var(--text-2); margin: 16px 0 0; }
+
+  @media (max-width: 1100px) { .room { grid-template-columns: minmax(0, 1fr); } .rundown { border-left: 0; border-top: 1px solid var(--line); } .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); } .live { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 640px) { .top { gap: 12px; padding: 0 12px; } .right .email, .conn span:last-child { display: none; } .wall-wrap { padding: 12px; } .mon.program .pic .say { font-size: 28px; } .slate .row { flex-direction: column; align-items: flex-start; } .slate .acts { margin-left: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header class="top" id="top">
+  <span class="wordmark"><i><b></b><b></b><b></b><b></b></i>SSE Lab</span>
+  <nav class="nav" aria-label="Main"><a href="#profiles">Profiles</a><a href="#live">Live events</a></nav>
+  <div class="right">
+    <button class="conn" id="conn" data-state="off" aria-label="Live connection"><span class="tally-dot"></span><span id="conn-text">Offline</span></button>
+    <span class="email" id="me"></span>
+    <button class="btn ghost" id="signout"></button>
+  </div>
+</header>
+
+<section class="auth" id="auth" hidden>
+  <div class="backwall" aria-hidden="true" id="backwall"></div>
+  <form id="auth-form" novalidate>
+    <h1 id="auth-title">Sign in to SSE Lab</h1>
+    <label>Email<input class="field" name="email" type="email" autocomplete="email" /></label>
+    <label>Password<input class="field" name="password" type="password" autocomplete="current-password" /></label>
+    <p class="err" id="auth-err" role="alert"></p>
+    <button class="btn light" id="auth-submit">Sign in</button>
+    <p class="switch"><span id="switch-text">No account yet?</span> <button type="button" class="link" id="auth-switch">Create one</button></p>
+  </form>
+</section>
+
+<div id="app">
+  <div class="room" id="page-profiles">
+    <section class="wall-wrap" aria-label="Profiles">
+      <div class="wall" id="wall"></div>
+    </section>
+    <aside class="rundown" aria-label="Live events">
+      <div class="rd-head"><h2>Rundown</h2><span class="num"><span id="count">0</span> events</span></div>
+      <div class="chans" id="chans"></div>
+      <ol class="rd" id="rd" aria-live="polite"></ol>
+      <p class="rd-empty" id="rd-empty">Connect to start receiving events</p>
+      <section class="crew" aria-label="Team members">
+        <h2>Team <span style="color:var(--muted);font-weight:400" id="t-count"></span></h2>
+        <ul id="team"></ul>
+        <form id="member-form" hidden novalidate>
+          <input class="field" name="email" type="email" placeholder="name@company.com" aria-label="Member email" autocomplete="off" />
+          <input class="field" name="password" type="password" placeholder="Password, 8+ characters" aria-label="Member password" autocomplete="new-password" />
+          <button class="btn light">Add member</button>
+          <p class="err" id="member-err" role="alert"></p>
+        </form>
+      </section>
+    </aside>
+  </div>
+
+  <div class="live" id="page-live" hidden>
+    <section class="panel">
+      <h2>Connection</h2>
+      <div class="bigstate" id="bigstate" data-state="off"><span class="tally-dot"></span><span id="status">Disconnected</span></div>
+      <button class="btn light" id="toggle">Connect</button>
+      <p>Heartbeat every 15 s. Reconnects after 3 s if the line drops.</p>
+    </section>
+    <section class="panel">
+      <h2>Live events <button class="link" id="clear">Clear</button></h2>
+      <table><thead><tr><th>Timecode</th><th>Event</th><th>Payload</th></tr></thead><tbody id="events"></tbody></table>
+      <p class="rd-empty" id="e-empty" style="text-align:center">Connect to start receiving events</p>
+    </section>
+  </div>
+</div>
+
+<script type="module">
+import { me, team, profiles, parse, platformName, nameOf, emailOf, when, fakeStream, icon, mark, esc } from "./data.js";
+const $ = (id) => document.getElementById(id);
+let program = profiles.at(-1)?.id, recent = null, stream = null, count = 0, signedIn = true, editing = false;
+
+$("signout").innerHTML = icon("logout") + "Sign out";
+$("me").textContent = me.email;
+$("backwall").innerHTML = "<i></i>".repeat(48);
+const tc = (d = new Date()) => `${d.toLocaleTimeString([], { hour12: false })}:${String(Math.floor(d.getMilliseconds() / 40)).padStart(2, "0")}`;
+
+function picture(p, big) {
+  const { platform, handle } = parse(p.profile_url);
+  if (platform === "youtube") return `<div class="pic"><span class="yt"></span><span class="bar"><i style="--p:${20 + (p.id * 37) % 60}%"></i></span></div>`;
+  if (platform === "x") return `<div class="pic"><span class="say">${esc(handle)}</span></div>`;
+  return `<div class="pic"><span class="glyph">${mark[platform]}</span></div>`;
+}
+function monitor(p, i) {
+  const { platform, handle } = parse(p.profile_url);
+  const m = document.createElement("article");
+  m.className = "mon"; m.tabIndex = 0; m.style.animationDelay = `${Math.min(i, 6) * 40}ms`;
+  m.dataset.tally = p.id === recent ? "preview" : "";
+  m.setAttribute("aria-label", `${handle} on ${platformName[platform]}. Show on the program monitor.`);
+  m.innerHTML = picture(p) + `<div class="umd"><b>${esc(handle)}</b><span>${mark[platform]}</span></div>`;
+  const take = () => { program = p.id; editing = false; render(); };
+  m.onclick = take; m.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), take());
+  return m;
+}
+function programMonitor(p) {
+  const { platform, handle } = parse(p.profile_url);
+  const m = document.createElement("article");
+  m.className = "mon program"; m.dataset.tally = "program";
+  m.innerHTML = picture(p, true) + `<div class="onair"><b>Program</b>${p.id === recent ? "Just changed" : ""}</div>
+    <div class="slate">
+      <div class="meta">${mark[platform]}${platformName[platform]}</div>
+      <div class="row"><div style="min-width:0"><h1>${esc(handle)}</h1>
+        <a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(p.profile_url.replace(/^https:\/\//, ""))}</a>
+        <div class="meta" style="margin-top:4px">Added by ${p.created_by === me.id ? "you" : esc(emailOf(p.created_by))}, ${when(p.created_at)}</div></div>
+        <div class="acts"><button class="btn" data-a="edit">${icon("pencil")}Edit</button><button class="btn danger" data-a="del">${icon("trash")}Delete</button></div></div>
+      <form hidden novalidate><input class="field" type="url" required aria-label="Profile URL" value="${esc(p.profile_url)}" /><button class="btn light">Save</button><button class="btn" type="button" data-a="cancel">Cancel</button></form>
+      <p class="err" role="alert"></p>
+    </div>`;
+  const form = m.querySelector("form"), err = m.querySelector(".err");
+  m.querySelector('[data-a="edit"]').onclick = () => { form.hidden = false; m.querySelector(".row").hidden = true; form.querySelector("input").focus(); };
+  m.querySelector('[data-a="cancel"]').onclick = () => render();
+  m.querySelector('[data-a="del"]').onclick = () => {
+    if (!confirm(`Delete ${p.profile_url}? This can't be undone.`)) return;
+    profiles.splice(profiles.indexOf(p), 1); stream?.emit("profile_deleted", { id: p.id, profile_url: p.profile_url });
+    program = profiles.at(-1)?.id; render();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault(); const inp = form.querySelector("input");
+    if (!inp.checkValidity()) return (err.textContent = "Enter a full URL, starting with https://");
+    p.profile_url = inp.value; stream?.emit("profile_updated", p); render();
+  };
+  return m;
+}
+function slot() {
+  const s = document.createElement("div");
+  s.className = "slot";
+  s.innerHTML = `<label for="add-url">Add a profile</label><form novalidate><input class="field" id="add-url" type="url" required placeholder="https://linkedin.com/in/your-name" /><button class="btn light" aria-label="Add profile">${icon("plus")}Add</button></form><p class="err" role="alert"></p>`;
+  const f = s.querySelector("form"), inp = f.querySelector("input"), err = s.querySelector(".err");
+  inp.oninput = () => (err.textContent = "");
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    if (!inp.checkValidity()) return (err.textContent = "Enter a full URL, starting with https://");
+    const p = { id: Date.now(), profile_url: inp.value, created_by: me.id, created_at: new Date().toISOString() };
+    profiles.push(p); program = p.id; stream?.emit("profile_created", p); render();
+  };
+  return s;
+}
+function render() {
+  const wall = $("wall"), prog = profiles.find((p) => p.id === program) ?? profiles.at(-1);
+  wall.replaceChildren(...(prog ? [programMonitor(prog)] : []), ...profiles.filter((p) => p !== prog).map(monitor), slot());
+  renderTeam();
+}
+function renderTeam() {
+  const admin = me.user_type === "admin";
+  $("t-count").textContent = team.length; $("member-form").hidden = !admin;
+  $("team").innerHTML = team.map((u) => {
+    const role = u.user_type === "admin" ? "admin" : u.is_active ? "member" : "inactive";
+    const tools = admin && u.user_type !== "admin" ? `<button class="btn ghost" data-t="${u.id}">${u.is_active ? "Deactivate" : "Activate"}</button><button class="btn ghost danger" data-r="${u.id}" aria-label="Remove ${esc(u.email)}">${icon("trash")}</button>` : "";
+    return `<li><span class="who">${esc(u.email)}${u.id === me.id ? " (you)" : ""}</span><span class="role ${role}">${role[0].toUpperCase() + role.slice(1)}</span>${tools}</li>`;
+  }).join("");
+  $("team").querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => { const u = team.find((x) => x.id === +b.dataset.t); u.is_active = !u.is_active; renderTeam(); }));
+  $("team").querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { const u = team.find((x) => x.id === +b.dataset.r);
+    if (confirm(`Remove ${u.email}? Their account is deleted and can't be restored.`)) { team.splice(team.indexOf(u), 1); renderTeam(); } }));
+}
+$("member-form").onsubmit = (e) => {
+  e.preventDefault(); const f = e.target;
+  if (!f.email.value || !f.email.checkValidity() || f.password.value.length < 8) return ($("member-err").textContent = "Enter an email and a password of 8+ characters.");
+  team.push({ id: Date.now(), email: f.email.value, user_type: "member", is_active: true }); f.reset(); $("member-err").textContent = ""; renderTeam();
+};
+
+// --- stream ---
+const sentence = {
+  connected: (d) => `Joined ${d.channels.join(" and ")}`,
+  heartbeat: () => "Line check",
+  profile_created: (d) => `${d.created_by === me.id ? "You" : nameOf(d.created_by)} added ${parse(d.profile_url).handle}`,
+  profile_updated: (d) => `${parse(d.profile_url).handle} was edited`,
+  profile_deleted: (d) => `${d.profile_url ? parse(d.profile_url).handle : "A profile"} was deleted`,
+};
+function onEvent(name, data) {
+  const d = new Date();
+  if (name === "connected") $("chans").innerHTML = data.channels.map((c) => `<span>${esc(c)}</span>`).join("");
+  if (name === "profile_created" && data.created_by !== me.id) { program = data.id; recent = data.id; render(); setTimeout(() => { if (recent === data.id) { recent = null; render(); } }, 6000); }
+  const li = document.createElement("li"); li.className = "fresh";
+  li.innerHTML = `<span class="tc">${tc(d)}</span><span class="what" data-e="${name}"><i></i>${name}</span><span class="note">${esc((sentence[name] ?? (() => ""))(data))}</span>`;
+  $("rd").prepend(li); $("rd-empty").hidden = true; $("count").textContent = ++count;
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="tc">${tc(d)}</td><td><span class="what" data-e="${name}">${name}</span></td><td><code title="${esc(JSON.stringify(data, null, 2))}">${esc(JSON.stringify(data))}</code></td>`;
+  $("events").prepend(tr); $("e-empty").hidden = true;
+}
+function setStatus(s) {
+  const state = s === "connected" ? "live" : s === "disconnected" ? "off" : "wait";
+  const label = s[0].toUpperCase() + s.slice(1);
+  $("conn").dataset.state = $("bigstate").dataset.state = state;
+  $("conn-text").textContent = state === "live" ? "Live" : state === "off" ? "Offline" : label;
+  $("status").textContent = label; $("toggle").textContent = state === "off" ? "Connect" : "Disconnect";
+}
+const toggle = () => { if (stream) { stream.close(); stream = null; } else stream = fakeStream({ onEvent, onStatus: setStatus }); };
+$("toggle").onclick = toggle; $("conn").onclick = toggle;
+$("clear").onclick = () => { $("events").replaceChildren(); $("rd").replaceChildren(); count = 0; $("count").textContent = 0; $("rd-empty").hidden = $("e-empty").hidden = false; };
+
+// --- auth + routing ---
+let mode = "signin";
+$("auth-switch").onclick = () => {
+  mode = mode === "signin" ? "signup" : "signin"; const up = mode === "signup";
+  $("auth-title").textContent = up ? "Create your account" : "Sign in to SSE Lab"; $("auth-submit").textContent = up ? "Create account" : "Sign in";
+  $("switch-text").textContent = up ? "Already have an account?" : "No account yet?"; $("auth-switch").textContent = up ? "Sign in" : "Create one";
+};
+$("auth-form").onsubmit = (e) => {
+  e.preventDefault(); const f = e.target;
+  if (!f.email.value || !f.email.checkValidity() || !f.password.value) return ($("auth-err").textContent = "Enter your email and password.");
+  signedIn = true; f.reset(); $("auth-err").textContent = ""; route(); if (!stream) toggle();
+};
+$("signout").onclick = () => { if (stream) toggle(); signedIn = false; route(); };
+function route() {
+  $("auth").hidden = signedIn; $("app").hidden = $("top").hidden = !signedIn;
+  const page = location.hash === "#live" ? "live" : "profiles";
+  $("page-profiles").hidden = page !== "profiles"; $("page-live").hidden = page !== "live";
+  document.querySelectorAll(".nav a").forEach((a) => a.toggleAttribute("aria-current", a.hash === `#${page}`));
+}
+addEventListener("hashchange", route);
+render(); route(); toggle(); setTimeout(() => $("wall").classList.add("calm"), 700);
+</script>
+</body>
+</html>

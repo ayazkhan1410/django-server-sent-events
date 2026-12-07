@@ -2,29 +2,23 @@ services:
   db:
     image: postgres:17-alpine
     env_file: .env  # the image reads POSTGRES_DB/USER/PASSWORD from it
-    ports: ["5433:5432"]  # 5433 on your machine, so it won't clash with a local Postgres
+    ports: ["5433:5432"]  # 5433 on your machine: no clash with a local Postgres
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 2s
       retries: 15
-  api:
+
+  backend:
     build: .
     env_file: .env
     environment:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
     ports: ["8000:8000"]
+    volumes: [".:/app"]  # your code is live inside the container
     depends_on:
       db: { condition: service_healthy }
-  frontend:
-    image: node:24-alpine
-    working_dir: /app
-    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
-    environment:
-      API_URL: http://api:8000
-    ports: ["5173:5173"]
-    volumes: ["./frontend:/app", "/app/node_modules"]
-    depends_on: [api]
+
 volumes:
   pgdata:

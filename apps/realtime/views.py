@@ -2,7 +2,7 @@ import asyncio
 
 from django.http import StreamingHttpResponse
 
-from .channels import BROADCAST, user_channel
+from .channels import BROADCAST, get_admin_channel, user_channel
 from .managers import manager
 from .publishers import format_sse
 
@@ -15,6 +15,11 @@ async def stream(request):
     channels = [BROADCAST]
     if user.is_authenticated:
         channels.append(user_channel(user.pk))
+        try:
+            # Admins and their team members share the admin's channel.
+            channels.append(get_admin_channel(user))
+        except ValueError:
+            pass  # a user with no admin: broadcast + own channel only
 
     async def events():
         sub = manager.subscribe(*channels)

@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SSE Lab, concept C: Signal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet" />
+<style>
+  /* Direction
+     Product: a shared watchlist of public profiles a small team follows, updated live for everyone.
+     Character: exact, calm, a little scientific.
+     World: instruments that draw a signal over time, a seismograph's paper strip.
+     Moment: the stream drawn as a 3D time ribbon. Events land at "now" and travel back into depth; profile changes stand tall with who did what.
+     Signature: the heartbeat tick, a short stroke on the ribbon every time the server checks the line. */
+  :root {
+    --page: #f5f7fa; --surface: #ffffff; --raised: #eceff4; --line: rgb(17 24 39 / 0.08);
+    --text: #111827; --text-2: #4b5565; --muted: #6b7487;
+    --accent: #0b7a6e; --accent-ink: #086158; --accent-soft: rgb(11 122 110 / 0.1);
+    --neg: #dc2626; --pos: #16a34a; --wait: #b7791f;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --f: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 14px/20px var(--f); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  [hidden] { display: none !important; }
+
+  .shell { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh; }
+  .side { background: var(--surface); border-right: 1px solid var(--line); padding: 20px 16px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
+  .wordmark { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; padding: 0 8px; height: 32px; }
+  .wordmark svg { width: 20px; height: 20px; color: var(--accent); }
+  .side h2 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 24px 8px 8px; display: flex; justify-content: space-between; }
+  .nav { display: grid; gap: 2px; margin-top: 24px; }
+  .nav a { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 8px; border-radius: 8px; text-decoration: none; color: var(--text-2); transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .nav a svg { color: var(--muted); }
+  .nav a:hover { background: var(--page); color: var(--text); }
+  .nav a[aria-current] { background: var(--raised); color: var(--text); font-weight: 500; }
+  .nav a small { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .team { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .team li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border-radius: 8px; }
+  .av { width: 24px; height: 24px; border-radius: 50%; background: var(--raised); color: var(--text-2); display: grid; place-items: center; font-size: 12px; font-weight: 500; flex: none; }
+  .team .who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 16px; }
+  .team .who b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .team .who small { color: var(--muted); font-size: 12px; }
+  .team .who small.admin { color: var(--accent-ink); } .team .who small.inactive { color: var(--neg); }
+  .team .tools { display: flex; }
+  .icon-btn { width: 28px; height: 28px; border-radius: 6px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .icon-btn:hover { background: var(--raised); color: var(--text); }
+  .icon-btn.danger:hover { color: var(--neg); }
+  .member-form { display: grid; gap: 8px; padding: 8px; }
+  .side .me { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--line); }
+  .side .me span:not(.av) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 13px; }
+
+  main { padding: 24px 32px 48px; max-width: 1440px; width: 100%; }
+  .head { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+  .head h1 { font-size: 28px; line-height: 36px; font-weight: 500; margin: 0; }
+  .head h1 span { color: var(--muted); font-weight: 400; }
+  .switch { margin-left: auto; display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); transition: border-color 150ms var(--ease); }
+  .switch:hover { border-color: rgb(17 24 39 / 0.2); }
+  .track { width: 32px; height: 20px; border-radius: 10px; background: var(--raised); position: relative; transition: background-color 200ms var(--ease); }
+  .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); transition: transform 200ms var(--ease); }
+  .switch[data-state="live"] .track { background: var(--accent); }
+  .switch[data-state="live"] .track::after, .switch[data-state="wait"] .track::after { transform: translateX(12px); }
+  .switch[data-state="wait"] .track { background: var(--wait); }
+
+  /* the moment */
+  .signal { position: relative; background: var(--surface); border-radius: 16px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); overflow: hidden; height: 320px; transition: height 400ms var(--ease); }
+  .signal.tall { height: 460px; }
+  .signal canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  .signal canvas:active { cursor: grabbing; }
+  .sig-text { position: absolute; left: 24px; top: 20px; pointer-events: none; }
+  .sig-text h2 { font-size: 16px; font-weight: 500; margin: 0; }
+  .sig-text p { margin: 2px 0 0; color: var(--text-2); }
+  .legend { position: absolute; right: 24px; top: 22px; display: flex; gap: 16px; color: var(--text-2); font-size: 13px; pointer-events: none; }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .legend i { width: 2px; height: 12px; background: var(--muted); }
+  .legend i.tall { height: 14px; width: 3px; background: var(--accent); }
+  .tip { position: absolute; pointer-events: none; background: var(--text); color: #fff; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 18px; max-width: 280px; transform: translate(-50%, calc(-100% - 12px)); opacity: 0; transition: opacity 120ms var(--ease); }
+  .tip.on { opacity: 1; }
+  .tip code { font: 12px var(--mono); color: #c9d1dc; display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drag-hint { position: absolute; right: 24px; bottom: 16px; color: var(--muted); font-size: 12px; pointer-events: none; }
+
+  /* profiles */
+  .bar { display: flex; gap: 8px; margin: 24px 0 8px; }
+  .field { flex: 1; min-width: 0; height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; background: var(--surface); outline: none; transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease); }
+  .field::placeholder { color: var(--muted); }
+  .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .btn { height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; gap: 8px; flex: none; transition: background-color 150ms var(--ease), transform 120ms var(--ease); }
+  .btn:hover { background: var(--page); }
+  .btn:active { transform: scale(0.98); }
+  .btn.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  .btn.primary:hover { background: #262f3f; }
+  .btn.sm { height: 32px; padding: 0 12px; }
+  .err { color: var(--neg); font-size: 13px; min-height: 20px; margin: 0 0 8px; }
+  .table { background: var(--surface); border-radius: 16px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { text-align: left; font-weight: 400; font-size: 13px; color: var(--muted); padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  td { padding: 0 16px; height: 56px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr { transition: background-color 150ms var(--ease); }
+  tbody tr:hover { background: #fafbfc; }
+  tr.flash { animation: flash 1600ms var(--ease); }
+  @keyframes flash { from { background: var(--accent-soft); } }
+  .prof { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .pm { width: 32px; height: 32px; border-radius: 8px; background: var(--raised); display: grid; place-items: center; color: var(--text); flex: none; }
+  .pm svg { width: 14px; height: 14px; }
+  .prof div { min-width: 0; display: flex; flex-direction: column; line-height: 18px; }
+  .prof a { font-weight: 500; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prof a:hover { text-decoration: underline; }
+  .prof small { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.dim { color: var(--text-2); }
+  td.acts { text-align: right; white-space: nowrap; }
+  td.acts .icon-btn { display: inline-grid; }
+  td form { display: flex; gap: 8px; }
+  td form .field { height: 36px; }
+  .empty { text-align: center; color: var(--text-2); padding: 48px 16px; }
+
+  /* live page */
+  .live-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+  .panel { background: var(--surface); border-radius: 16px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); padding: 20px; }
+  .panel h3 { font-size: 15px; font-weight: 500; margin: 0 0 12px; display: flex; justify-content: space-between; }
+  .state { font-size: 20px; line-height: 28px; margin-bottom: 4px; }
+  .chans { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0; }
+  .chans span { font: 12px var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--raised); color: var(--text-2); }
+  .panel p { color: var(--muted); font-size: 13px; margin: 0; }
+  .log td { height: 44px; font-size: 13px; }
+  .log td:first-child { font-family: var(--mono); color: var(--muted); width: 104px; }
+  .log td:nth-child(2) { width: 150px; }
+  .log code { font: 12px var(--mono); color: var(--text-2); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; gap: 6px; }
+  .tag i { width: 2px; height: 10px; background: var(--muted); }
+  .tag[data-e^="profile"] i { background: var(--accent); width: 3px; height: 12px; }
+  .link { background: none; border: 0; padding: 0; color: var(--text-2); text-decoration: underline; font-weight: 400; }
+
+  /* sign in */
+  .auth { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  .auth form { width: 400px; max-width: 100%; background: var(--surface); border-radius: 16px; padding: 32px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.06); }
+  .auth svg.trace { width: 100%; height: 40px; margin-bottom: 20px; color: var(--muted); }
+  .auth h1 { font-size: 24px; line-height: 32px; font-weight: 500; margin: 0 0 20px; }
+  .auth label { display: block; font-size: 13px; color: var(--text-2); margin-bottom: 14px; }
+  .auth .field { display: block; width: 100%; margin-top: 6px; }
+  .auth .btn { width: 100%; justify-content: center; height: 44px; margin-top: 6px; }
+  .auth .sw { text-align: center; color: var(--text-2); margin: 16px 0 0; }
+
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: minmax(0, 1fr); } .side { position: static; height: auto; }
+    main { padding: 20px 16px 40px; } .signal { height: 260px; } .legend, .drag-hint { display: none; }
+    .live-grid { grid-template-columns: minmax(0, 1fr); }
+    th:nth-child(2), td:nth-child(2), th:nth-child(4), td:nth-child(4) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<section class="auth" id="auth" hidden>
+  <form id="auth-form" novalidate>
+    <svg class="trace" viewBox="0 0 336 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 28h336" stroke="currentColor" stroke-width="1" opacity=".4"/><g stroke="currentColor" stroke-width="1.5"><path d="M24 28v-6M72 28v-6M120 28v-6M216 28v-6M264 28v-6M312 28v-6"/></g><path d="M168 28V6" stroke="#0b7a6e" stroke-width="3"/></svg>
+    <h1 id="auth-title">Sign in to SSE Lab</h1>
+    <label>Email<input class="field" name="email" type="email" autocomplete="email" /></label>
+    <label>Password<input class="field" name="password" type="password" autocomplete="current-password" /></label>
+    <p class="err" id="auth-err" role="alert"></p>
+    <button class="btn primary" id="auth-submit">Sign in</button>
+    <p class="sw"><span id="sw-text">No account yet?</span> <button type="button" class="link" id="auth-switch">Create one</button></p>
+  </form>
+</section>
+
+<div class="shell" id="app">
+  <aside class="side">
+    <span class="wordmark"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 14h18"/><path d="M5 14v-3M9 14V4M13 14v-3M17 14v-3"/></svg>SSE Lab</span>
+    <nav class="nav" aria-label="Main">
+      <a href="#profiles" id="nav-p"></a>
+      <a href="#live" id="nav-l"></a>
+    </nav>
+    <h2>Team <span id="t-count"></span></h2>
+    <ul class="team" id="team"></ul>
+    <form class="member-form" id="member-form" hidden novalidate>
+      <input class="field" name="email" type="email" placeholder="name@company.com" aria-label="Member email" autocomplete="off" />
+      <input class="field" name="password" type="password" placeholder="Password, 8+ characters" aria-label="Member password" autocomplete="new-password" />
+      <button class="btn sm primary">Add member</button>
+      <p class="err" id="member-err" role="alert"></p>
+    </form>
+    <div class="me"><span class="av" id="me-av"></span><span id="me"></span><button class="icon-btn" id="signout" aria-label="Sign out" title="Sign out"></button></div>
+  </aside>
+
+  <main>
+    <div class="head">
+      <h1 id="title">Profiles <span id="p-count"></span></h1>
+      <button class="switch" id="switch" data-state="off"><span class="track"></span><span id="switch-text">Offline</span></button>
+    </div>
+
+    <section class="signal" id="signal" aria-label="Live stream over the last minute">
+      <canvas id="cv"></canvas>
+      <div class="sig-text"><h2>Live stream</h2><p id="sig-sub">Last minute on your team's channel</p></div>
+      <div class="legend"><span><i></i>Heartbeat</span><span><i class="tall"></i>Profile change</span></div>
+      <div class="tip" id="tip"></div>
+      <span class="drag-hint">Drag to turn the ribbon</span>
+    </section>
+
+    <div id="page-profiles">
+      <form class="bar" id="add" novalidate>
+        <input class="field" name="url" type="url" required placeholder="https://linkedin.com/in/your-name" aria-label="Profile URL" />
+        <button class="btn primary" id="add-btn"></button>
+      </form>
+      <p class="err" id="add-err" role="alert"></p>
+      <div class="table">
+        <table>
+          <thead><tr><th>Profile</th><th style="width:120px">Platform</th><th style="width:200px">Added by</th><th style="width:190px">Added</th><th style="width:88px"></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p class="empty" id="p-empty" hidden>No profiles yet. Paste a profile link above to add the first one.</p>
+      </div>
+    </div>
+
+    <div class="live-grid" id="page-live" hidden>
+      <section class="panel">
+        <h3>Connection</h3>
+        <div class="state" id="state">Disconnected</div>
+        <div class="chans" id="chans"><span>no channels yet</span></div>
+        <button class="btn primary" id="toggle" style="width:100%;justify-content:center">Connect</button>
+        <p style="margin-top:16px">Heartbeat every 15 s. Reconnects after 3 s if the line drops.</p>
+      </section>
+      <section class="panel">
+        <h3>Events <span><span id="e-count" style="color:var(--muted);font-weight:400">0</span> <button class="link" id="clear" style="margin-left:12px">Clear</button></span></h3>
+        <table class="log"><tbody id="log"></tbody></table>
+        <p class="empty" id="e-empty">Connect to start receiving events</p>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+import { me, team, profiles, parse, platformName, nameOf, emailOf, when, clock, fakeStream, icon, mark, esc } from "./data.js";
+const $ = (id) => document.getElementById(id);
+let stream = null, signedIn = true, count = 0;
+const evs = []; // { t, name, data }
+const WINDOW = 60; // seconds shown on the ribbon
+
+$("nav-p").innerHTML = `${icon("list")}Profiles<small id="nav-pc"></small>`;
+$("nav-l").innerHTML = `${icon("activity")}Live events<small id="nav-ec">0</small>`;
+$("signout").innerHTML = icon("logout");
+$("add-btn").innerHTML = icon("plus") + "Add profile";
+$("me").textContent = me.email; $("me-av").textContent = me.email[0].toUpperCase();
+
+// --- profiles table ---
+function row(p) {
+  const { platform, handle } = parse(p.profile_url);
+  const tr = document.createElement("tr"); tr.dataset.id = p.id;
+  tr.innerHTML = `<td><div class="prof"><span class="pm">${mark[platform]}</span><div><a href="${esc(p.profile_url)}" target="_blank" rel="noopener">${esc(handle)}</a><small>${esc(p.profile_url.replace(/^https:\/\/(www\.)?/, ""))}</small></div></div></td>
+    <td class="dim">${platformName[platform]}</td><td class="dim">${p.created_by === me.id ? "You" : esc(nameOf(p.created_by))}</td><td class="dim">${when(p.created_at)}</td>
+    <td class="acts"><button class="icon-btn" data-a="edit" aria-label="Edit ${esc(handle)}" title="Edit">${icon("pencil")}</button><button class="icon-btn danger" data-a="del" aria-label="Delete ${esc(handle)}" title="Delete">${icon("trash")}</button></td>`;
+  tr.querySelector('[data-a="edit"]').onclick = () => {
+    tr.innerHTML = `<td colspan="5"><form novalidate><input class="field" type="url" required value="${esc(p.profile_url)}" aria-label="Profile URL" /><button class="btn sm primary">Save</button><button class="btn sm" type="button">Cancel</button></form><p class="err" role="alert" style="margin:4px 0 0"></p></td>`;
+    const f = tr.querySelector("form"), inp = f.querySelector("input"), err = tr.querySelector(".err");
+    inp.focus(); f.querySelector('[type="button"]').onclick = () => tr.replaceWith(row(p));
+    f.onsubmit = (e) => { e.preventDefault();
+      if (!inp.checkValidity()) return (err.textContent = "Enter a full URL, starting with https://");
+      p.profile_url = inp.value; stream?.emit("profile_updated", p); render(p.id); };
+  };
+  tr.querySelector('[data-a="del"]').onclick = () => {
+    if (!confirm(`Delete ${p.profile_url}? This can't be undone.`)) return;
+    profiles.splice(profiles.indexOf(p), 1); stream?.emit("profile_deleted", { id: p.id, profile_url: p.profile_url }); render();
+  };
+  return tr;
+}
+function render(flashId) {
+  $("rows").replaceChildren(...profiles.map(row));
+  $("p-count").textContent = $("nav-pc").textContent = profiles.length;
+  $("p-empty").hidden = profiles.length > 0;
+  if (flashId) $("rows").querySelector(`[data-id="${flashId}"]`)?.classList.add("flash");
+}
+$("add").oninput = () => ($("add-err").textContent = "");
+$("add").onsubmit = (e) => {
+  e.preventDefault(); const f = e.target;
+  if (!f.url.checkValidity()) return ($("add-err").textContent = "Enter a full URL, starting with https://");
+  const p = { id: Date.now(), profile_url: f.url.value, created_by: me.id, created_at: new Date().toISOString() };
+  profiles.push(p); f.reset(); $("add-err").textContent = ""; stream?.emit("profile_created", p); render(p.id);
+};
+
+// --- team ---
+function renderTeam() {
+  const admin = me.user_type === "admin";
+  $("t-count").textContent = team.length; $("member-form").hidden = !admin;
+  $("team").innerHTML = team.map((u) => {
+    const role = u.user_type === "admin" ? "admin" : u.is_active ? "member" : "inactive";
+    const tools = admin && u.user_type !== "admin" ? `<span class="tools"><button class="icon-btn" data-t="${u.id}" aria-label="${u.is_active ? "Deactivate" : "Activate"} ${esc(u.email)}" title="${u.is_active ? "Deactivate" : "Activate"}">${icon(u.is_active ? "x" : "check")}</button><button class="icon-btn danger" data-r="${u.id}" aria-label="Remove ${esc(u.email)}" title="Remove">${icon("trash")}</button></span>` : "";
+    return `<li><span class="av">${esc(u.email[0].toUpperCase())}</span><span class="who"><b title="${esc(u.email)}">${esc(u.email)}${u.id === me.id ? " (you)" : ""}</b><small class="${role}">${role[0].toUpperCase() + role.slice(1)}</small></span>${tools}</li>`;
+  }).join("");
+  $("team").querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => { const u = team.find((x) => x.id === +b.dataset.t); u.is_active = !u.is_active; renderTeam(); }));
+  $("team").querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => { const u = team.find((x) => x.id === +b.dataset.r);
+    if (confirm(`Remove ${u.email}? Their account is deleted and can't be restored.`)) { team.splice(team.indexOf(u), 1); renderTeam(); } }));
+}
+$("member-form").onsubmit = (e) => {
+  e.preventDefault(); const f = e.target;
+  if (!f.email.value || !f.email.checkValidity() || f.password.value.length < 8) return ($("member-err").textContent = "Enter an email and a password of 8+ characters.");
+  team.push({ id: Date.now(), email: f.email.value, user_type: "member", is_active: true }); f.reset(); $("member-err").textContent = ""; renderTeam();
+};
+
+// --- stream ---
+const label = {
+  profile_created: (d) => `${d.created_by === me.id ? "You" : nameOf(d.created_by)} added ${parse(d.profile_url).handle}`,
+  profile_updated: (d) => `${parse(d.profile_url).handle} edited`,
+  profile_deleted: (d) => `${d.profile_url ? parse(d.profile_url).handle : "A profile"} deleted`,
+  connected: () => "Connected", heartbeat: () => "Heartbeat",
+};
+function onEvent(name, data) {
+  evs.push({ t: performance.now(), name, data });
+  if (name === "connected") $("chans").innerHTML = data.channels.map((c) => `<span>${esc(c)}</span>`).join("");
+  if (name === "profile_created" && data.created_by !== me.id) render(data.id);
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${clock()}</td><td><span class="tag" data-e="${name}"><i></i>${name}</span></td><td><code title="${esc(JSON.stringify(data, null, 2))}">${esc(JSON.stringify(data))}</code></td>`;
+  $("log").prepend(tr); $("e-empty").hidden = true;
+  $("e-count").textContent = $("nav-ec").textContent = ++count;
+}
+function setStatus(s) {
+  const state = s === "connected" ? "live" : s === "disconnected" ? "off" : "wait";
+  const text = s[0].toUpperCase() + s.slice(1);
+  $("switch").dataset.state = state; $("switch-text").textContent = state === "live" ? "Live" : state === "off" ? "Offline" : text;
+  $("state").textContent = text; $("toggle").textContent = state === "off" ? "Connect" : "Disconnect";
+  $("sig-sub").textContent = state === "off" ? "Disconnected. Turn the stream on to see events arrive" : "Last minute on your team's channel";
+}
+const toggle = () => { if (stream) { stream.close(); stream = null; } else stream = fakeStream({ onEvent, onStatus: setStatus }); };
+$("switch").onclick = $("toggle").onclick = toggle;
+$("clear").onclick = () => { $("log").replaceChildren(); evs.length = 0; count = 0; $("e-count").textContent = $("nav-ec").textContent = 0; $("e-empty").hidden = false; };
+
+// --- the 3D time ribbon ---
+const cv = $("cv"), ctx = cv.getContext("2d");
+const css = getComputedStyle(document.documentElement);
+const C = { text: css.getPropertyValue("--text").trim(), muted: css.getPropertyValue("--muted").trim(), accent: css.getPropertyValue("--accent").trim(), line: "rgba(17,24,39,0.10)", band: "#eef1f5", bandEdge: "#dde2ea" };
+let yaw = 0.45, yawGoal = 0.45, dragX = null, hover = null;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+cv.onpointerdown = (e) => { dragX = e.clientX; cv.setPointerCapture(e.pointerId); };
+cv.onpointerup = () => (dragX = null);
+cv.onpointermove = (e) => {
+  const r = cv.getBoundingClientRect();
+  if (dragX !== null) { yawGoal = Math.max(0.25, Math.min(1.05, yawGoal + (e.clientX - dragX) * 0.003)); dragX = e.clientX; }
+  hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+};
+cv.onpointerleave = () => { hover = null; $("tip").classList.remove("on"); };
+
+function frame(now) {
+  const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+  yaw += (yawGoal - yaw) * 0.12;
+
+  // World: the ribbon lies on the floor. age 0 sits at the front, older events recede.
+  // Camera sits 120 units above the floor; the ribbon is turned by `yaw` around its middle.
+  const f = Math.min(700, w * 0.7), len = 1000, half = 90, camH = h * 0.62, cx = w * 0.42, cy = h * 0.12;
+  const P = (age, side, up = 0) => {
+    const along = (0.5 - age / WINDOW) * len;    // +len/2 = now, -len/2 = a minute ago
+    const X = along * Math.cos(yaw) + side * Math.sin(yaw);
+    const Z = 900 - along * Math.sin(yaw) + side * Math.cos(yaw);
+    const k = f / Math.max(Z, 60);
+    return [cx + X * k, cy + (camH - up) * k, k];
+  };
+
+  // band
+  ctx.beginPath();
+  for (let a = 0; a <= WINDOW; a += 1) { const [x, y] = P(a, -half); a ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+  for (let a = WINDOW; a >= 0; a -= 1) { const [x, y] = P(a, half); ctx.lineTo(x, y); }
+  ctx.closePath(); ctx.fillStyle = C.band; ctx.fill(); ctx.strokeStyle = C.bandEdge; ctx.lineWidth = 1; ctx.stroke();
+
+  // time grid every 10 s
+  ctx.font = "12px 'IBM Plex Mono', monospace"; ctx.textAlign = "center";
+  for (let a = 0; a <= WINDOW; a += 10) {
+    const [x1, y1] = P(a, half), [x2, y2, k] = P(a, -half);
+    ctx.strokeStyle = C.line; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.fillStyle = C.muted; ctx.globalAlpha = 0.9;
+    ctx.fillText(a === 0 ? "now" : `${a} s ago`, x2, y2 + 16 * Math.min(1, k * 1.2));
+    ctx.globalAlpha = 1;
+  }
+
+  // events
+  let hit = null;
+  const nowT = now;
+  for (let i = evs.length - 1; i >= 0; i--) {
+    const e = evs[i]; let age = (nowT - e.t) / 1000;
+    if (age > WINDOW) { if (age > WINDOW + 5) evs.splice(i, 1); continue; }
+    const arrive = reduce ? 1 : Math.min(1, age / 0.5);     // grows up out of the ribbon on arrival
+    const big = e.name.startsWith("profile"), mid = e.name === "connected";
+    const height = (big ? 92 : mid ? 46 : 14) * (1 - Math.pow(1 - arrive, 3));
+    const [bx, by, k] = P(age, 0), [tx, ty] = P(age, 0, height);
+    const fade = 1 - Math.max(0, (age - WINDOW * 0.7) / (WINDOW * 0.3));
+    ctx.globalAlpha = fade;
+    ctx.strokeStyle = big ? C.accent : mid ? C.text : C.muted;
+    ctx.lineWidth = big ? 3 * Math.min(1.4, k) : 1.5;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke();
+    if (big || mid) {
+      ctx.fillStyle = big ? C.accent : C.text; ctx.beginPath(); ctx.arc(tx, ty, big ? 3.5 : 2.5, 0, Math.PI * 2); ctx.fill();
+      const text = label[e.name](e.data);
+      ctx.font = `${big ? 500 : 400} 13px 'IBM Plex Sans', sans-serif`;
+      const flip = tx + 8 + ctx.measureText(text).width > w - 16; // keep labels inside the card
+      ctx.textAlign = flip ? "right" : "left"; const lx = flip ? tx - 8 : tx + 8;
+      ctx.fillStyle = C.text; ctx.fillText(text, lx, ty + 4);
+      ctx.font = "12px 'IBM Plex Mono', monospace"; ctx.fillStyle = C.muted;
+      ctx.fillText(e.clock ??= clock(), lx, ty + 20);
+    }
+    ctx.globalAlpha = 1;
+    if (hover && Math.hypot(hover.x - tx, hover.y - ty) < 14) hit = { e, x: tx, y: ty };
+  }
+  const tip = $("tip");
+  if (hit) {
+    tip.innerHTML = `${esc(label[hit.e.name]?.(hit.e.data) ?? hit.e.name)}<code>${esc(JSON.stringify(hit.e.data))}</code>`;
+    tip.style.left = `${hit.x}px`; tip.style.top = `${hit.y}px`; tip.classList.add("on");
+  } else tip.classList.remove("on");
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// --- auth + routing ---
+let mode = "signin";
+$("auth-switch").onclick = () => {
+  mode = mode === "signin" ? "signup" : "signin"; const up = mode === "signup";
+  $("auth-title").textContent = up ? "Create your account" : "Sign in to SSE Lab"; $("auth-submit").textContent = up ? "Create account" : "Sign in";
+  $("sw-text").textContent = up ? "Already have an account?" : "No account yet?"; $("auth-switch").textContent = up ? "Sign in" : "Create one";
+};
+$("auth-form").onsubmit = (e) => {
+  e.preventDefault(); const f = e.target;
+  if (!f.email.value || !f.email.checkValidity() || !f.password.value) return ($("auth-err").textContent = "Enter your email and password.");
+  signedIn = true; f.reset(); $("auth-err").textContent = ""; route(); if (!stream) toggle();
+};
+$("signout").onclick = () => { if (stream) toggle(); signedIn = false; route(); };
+function route() {
+  $("auth").hidden = signedIn; $("app").hidden = !signedIn;
+  const live = location.hash === "#live";
+  $("page-profiles").hidden = live; $("page-live").hidden = !live; $("signal").classList.toggle("tall", live);
+  $("title").firstChild.textContent = live ? "Live events " : "Profiles ";
+  $("p-count").hidden = live;
+  $("nav-p").toggleAttribute("aria-current", !live); $("nav-l").toggleAttribute("aria-current", live);
+}
+addEventListener("hashchange", route);
+render(); renderTeam(); route(); toggle();
+</script>
+</body>
+</html>
