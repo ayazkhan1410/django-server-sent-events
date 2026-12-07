@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Django SSE Lab</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Django SSE Lab</h1>
+      <p>
+        Stream: <span id="status">disconnected</span>
+        <button id="toggle">Connect</button>
+      </p>
+      <h2>Events</h2>
+      <ul id="events" aria-live="polite"></ul>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

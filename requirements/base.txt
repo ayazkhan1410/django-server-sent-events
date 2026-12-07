@@ -1,0 +1,5 @@
+Django>=5.2.8,<5.3   # 5.2 = current LTS (supported until April 2028)
+djangorestframework>=3.16,<3.17
+uvicorn[standard]>=0.32
+python-dotenv>=1.0
+psycopg[binary]>=3.2
