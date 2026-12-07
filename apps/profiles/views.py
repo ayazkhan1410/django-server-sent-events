@@ -1,4 +1,8 @@
+import django_eventstream
+
+from django.db import transaction
 from django.shortcuts import get_object_or_404
+
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -6,6 +10,7 @@ from rest_framework.views import APIView
 
 from apps.profiles.models import Profile
 from apps.profiles.serializers import ProfileSerializer
+from apps.realtime.channels import get_admin_channel, get_admin_user
 
 
 class ProfileListCreateAPIView(APIView):
@@ -20,13 +25,35 @@ class ProfileListCreateAPIView(APIView):
     def post(self, request: Request) -> Response:
         serializer = ProfileSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        created_by = (
-            request.user if request.user.is_authenticated else None
-        )
-        profile = Profile.objects.create(
-            created_by=created_by,
-            **serializer.validated_data,
-        )
+
+        admin = get_admin_user(user=request.user)
+
+        if not admin:
+            return Response(
+                {"detail": "Admin account not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        with transaction.atomic():
+            profile = Profile.objects.create(
+                owner=admin,
+                created_by=request.user,
+                **serializer.validated_data,
+            )
+
+            channel = get_admin_channel(admin)
+
+            transaction.on_commit(
+                lambda: django_eventstream.send_event(
+                    channel,
+                    "profile_created",
+                    {
+                        "profile_id": profile.id,
+                        "action": "created",
+                    },
+                )
+            )
+
         return Response(
             ProfileSerializer(profile).data,
             status=status.HTTP_201_CREATED,
