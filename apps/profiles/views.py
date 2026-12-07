@@ -1,0 +1,72 @@
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.profiles.models import Profile
+from apps.profiles.serializers import ProfileSerializer
+
+
+class ProfileListCreateAPIView(APIView):
+    def get(self, request: Request) -> Response:
+        profiles = Profile.objects.select_related(
+            "owner",
+            "created_by",
+        ).all()
+        serializer = ProfileSerializer(profiles, many=True)
+        return Response(serializer.data)
+
+    def post(self, request: Request) -> Response:
+        serializer = ProfileSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        created_by = (
+            request.user if request.user.is_authenticated else None
+        )
+        profile = Profile.objects.create(
+            created_by=created_by,
+            **serializer.validated_data,
+        )
+        return Response(
+            ProfileSerializer(profile).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ProfileDetailAPIView(APIView):
+    def get_object(self, pk: int) -> Profile:
+        return get_object_or_404(
+            Profile.objects.select_related("owner", "created_by"),
+            pk=pk,
+        )
+
+    def get(self, request: Request, pk: int) -> Response:
+        profile = self.get_object(pk)
+        return Response(ProfileSerializer(profile).data)
+
+    def put(self, request: Request, pk: int) -> Response:
+        profile = self.get_object(pk)
+        serializer = ProfileSerializer(profile, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        for attr, value in serializer.validated_data.items():
+            setattr(profile, attr, value)
+        profile.save()
+        return Response(ProfileSerializer(profile).data)
+
+    def patch(self, request: Request, pk: int) -> Response:
+        profile = self.get_object(pk)
+        serializer = ProfileSerializer(
+            profile,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        for attr, value in serializer.validated_data.items():
+            setattr(profile, attr, value)
+        profile.save()
+        return Response(ProfileSerializer(profile).data)
+
+    def delete(self, request: Request, pk: int) -> Response:
+        profile = self.get_object(pk)
+        profile.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

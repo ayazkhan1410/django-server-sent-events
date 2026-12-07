@@ -8,14 +8,19 @@ serializers and views. `realtime` has the SSE plumbing ready.
 
 ## Run it
 
+Backend + Postgres run in Docker. The backend waits for the db to be healthy,
+applies migrations, then starts with auto-reload (your code is mounted in).
+
 ```bash
-docker compose up -d db            # Postgres 17 on localhost:5433
-source .venv/bin/activate          # everything is installed
-python manage.py migrate
-uvicorn config.asgi:application --reload --port 8000
+docker compose up -d --build       # start db + backend (http://localhost:8000)
+docker compose logs -f backend     # follow backend logs
+docker compose restart backend     # restart (e.g. after changing .env)
+docker compose down                # stop everything (db data is kept)
 ```
 
-In a second terminal:
+Rebuild with `--build` after changing `requirements/`.
+
+Frontend, in a second terminal:
 
 ```bash
 cd frontend && npm run dev         # http://localhost:5173
@@ -24,13 +29,8 @@ cd frontend && npm run dev         # http://localhost:5173
 Click **Connect**: you'll see a `connected` event, then a `: ping` comment
 every 15 s (visible with curl: `curl -N localhost:8000/api/realtime/stream/`).
 
-> Use `uvicorn`, not `manage.py runserver`. Runserver is WSGI, so every open
-> stream ties up a thread.
-
-Settings are in `config/settings.py` and read `.env` (including the
-`POSTGRES_*` connection values). Port 5433 avoids clashing with a Postgres
-already installed on 5432. To run everything in Docker instead:
-`docker compose up --build`.
+Settings are in `config/settings.py` and read `.env`. Postgres is exposed on
+localhost:5433 (not 5432) so it won't clash with a local install.
 
 ## The realtime app
 
