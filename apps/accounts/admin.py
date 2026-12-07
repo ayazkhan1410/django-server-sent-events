@@ -32,7 +32,7 @@ class CustomUserAdmin(UserAdmin):
         "last_login",
         "date_joined",
     )
-    raw_id_fields = ("created_by",)
+    autocomplete_fields = ("created_by",)
 
     fieldsets = (
         (None, {"fields": ("id", "email", "password")}),

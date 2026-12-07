@@ -9,6 +9,8 @@ urlpatterns = [
     path("api/accounts/", include("apps.accounts.urls")),
     path("api/profiles/", include("apps.profiles.urls")),
     path("api/realtime/", include("apps.realtime.urls")),
+    # DRF's ready-made login page; sets the session cookie EventSource uses.
+    path("api-auth/", include("rest_framework.urls")),
 ]
 
 # uvicorn does not serve static like runserver; wire it up in DEBUG.

@@ -16,7 +16,7 @@ class ProfileAdmin(admin.ModelAdmin):
     list_filter = ("created_at", "updated_at")
     search_fields = ("owner__email", "profile_url")
     readonly_fields = ("id", "created_at", "updated_at")
-    raw_id_fields = ("owner", "created_by")
+    autocomplete_fields = ("owner", "created_by")
 
     fieldsets = (
         (None, {"fields": ("id", "owner", "profile_url")}),

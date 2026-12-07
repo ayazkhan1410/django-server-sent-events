@@ -3,19 +3,154 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Django SSE Lab</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>SSE Lab</title>
+    <!-- Set the theme before first paint so dark mode never flashes light. -->
+    <script>
+      document.documentElement.dataset.theme =
+        localStorage.getItem("theme") ||
+        (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <main>
-      <h1>Django SSE Lab</h1>
-      <p>
-        Stream: <span id="status">disconnected</span>
-        <button id="toggle">Connect</button>
-      </p>
-      <h2>Events</h2>
-      <ul id="events" aria-live="polite"></ul>
-    </main>
+    <!-- Sign in / create account -->
+    <section id="auth" class="auth" hidden>
+      <form id="auth-form" class="auth-card" novalidate>
+        <svg class="trace" viewBox="0 0 336 40" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 28h336" class="trace-base" />
+          <path d="M24 28v-6M72 28v-6M120 28v-6M216 28v-6M264 28v-6M312 28v-6" class="trace-tick" />
+          <path d="M168 28V6" class="trace-peak" />
+        </svg>
+        <h1 id="auth-title">Sign in to SSE Lab</h1>
+        <label>Email
+          <input class="field" name="email" type="email" autocomplete="email" required />
+        </label>
+        <label>Password
+          <input class="field" name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <p id="auth-error" class="err" role="alert"></p>
+        <button id="auth-submit" class="btn primary block">Sign in</button>
+        <p class="switch">
+          <span id="switch-text">No account yet?</span>
+          <button type="button" id="auth-switch" class="link">Create one</button>
+        </p>
+      </form>
+    </section>
+
+    <div id="app" class="shell" hidden>
+      <!-- Phone top bar: opens the sidebar as a drawer -->
+      <header class="mobilebar">
+        <button class="icon-btn" id="menu" aria-label="Open menu" aria-controls="side" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button>
+        <span class="wordmark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 14h18M5 14v-3M9 14V4M13 14v-3M17 14v-3" /></svg>SSE Lab</span>
+      </header>
+      <div class="scrim" id="scrim" hidden></div>
+
+      <aside class="side" id="side" aria-label="Sidebar">
+        <span class="wordmark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 14h18M5 14v-3M9 14V4M13 14v-3M17 14v-3" /></svg>SSE Lab</span>
+        <nav class="nav" id="nav" aria-label="Main">
+          <a href="#profiles">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h.01M3 12h.01M3 18h.01M8 6h13M8 12h13M8 18h13" /></svg>
+            Profiles<small id="nav-profiles">0</small>
+          </a>
+          <a href="#live">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></svg>
+            Live events<small id="nav-events">0</small>
+          </a>
+        </nav>
+
+        <h2 class="side-title">Team <span id="team-count">0</span></h2>
+        <ul id="team" class="team"></ul>
+        <form id="member-form" class="member-form" novalidate hidden>
+          <input class="field" name="email" type="email" required placeholder="name@company.com"
+                 aria-label="Member email" autocomplete="off" />
+          <input class="field" name="password" type="password" required placeholder="Password, 8+ characters"
+                 aria-label="Member password" autocomplete="new-password" />
+          <button class="btn primary sm">Add member</button>
+        </form>
+        <p id="member-error" class="err side-err" role="alert"></p>
+
+        <div class="me">
+          <span class="av" id="me-av" aria-hidden="true"></span>
+          <span class="me-email" id="me"></span>
+          <button class="icon-btn" id="theme" aria-label="Switch to dark mode" title="Switch theme">
+            <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>
+            <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
+          </button>
+          <button class="icon-btn" id="signout" aria-label="Sign out" title="Sign out">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="head">
+          <h1><span id="page-title">Profiles</span> <span id="profile-count" class="count">0</span></h1>
+          <button class="switch-btn" id="toggle" data-state="off" aria-label="Live connection">
+            <span class="track" aria-hidden="true"></span><span id="toggle-text">Offline</span>
+          </button>
+        </div>
+
+        <!-- The live stream as a 3D time ribbon -->
+        <section class="signal" id="signal" aria-label="Live stream, last five minutes">
+          <canvas id="ribbon" aria-hidden="true"></canvas>
+          <div class="sig-text">
+            <h2>Live stream</h2>
+            <p id="sig-sub">Offline. Turn the stream on to see events arrive</p>
+          </div>
+          <div class="legend" aria-hidden="true">
+            <span><i class="lg-conn"></i>Connection</span>
+            <span><i class="lg-prof"></i>Profile added</span>
+          </div>
+          <div class="tip" id="tip" role="tooltip"></div>
+          <span class="drag-hint" aria-hidden="true">Drag to turn the ribbon</span>
+        </section>
+
+        <!-- Profiles page -->
+        <div id="page-profiles">
+          <form id="profile-form" class="addbar" novalidate>
+            <input class="field" name="profile_url" type="url" required
+                   placeholder="https://linkedin.com/in/your-name"
+                   aria-label="Profile URL" aria-describedby="error" />
+            <button class="btn primary">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>Add profile
+            </button>
+          </form>
+          <p id="error" class="err" role="alert"></p>
+          <div class="table-card">
+            <table class="profiles">
+              <thead>
+                <tr><th>Profile</th><th class="c-platform">Platform</th><th class="c-by">Added by</th><th class="c-when">Added</th><th class="c-acts"><span class="sr">Actions</span></th></tr>
+              </thead>
+              <tbody id="profiles"></tbody>
+            </table>
+            <p id="profiles-empty" class="empty" hidden>No profiles yet. Paste a profile link above to add the first one.</p>
+          </div>
+        </div>
+
+        <!-- Live events page -->
+        <div id="page-live" class="live-grid" hidden>
+          <section class="panel">
+            <h3>Connection</h3>
+            <div class="state" id="status">Disconnected</div>
+            <div class="chans" id="channels"><span>Connect to see your channels</span></div>
+            <p class="hint">Heartbeat every 15 s. Reconnects after 3 s if the line drops.</p>
+          </section>
+          <section class="panel">
+            <h3>Events <span class="h-actions"><span id="count" class="count">0</span><button id="clear" class="link">Clear</button></span></h3>
+            <div class="log-wrap">
+              <table class="log"><tbody id="events" aria-live="polite"></tbody></table>
+            </div>
+            <p id="empty" class="empty">Connect to start receiving events</p>
+          </section>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

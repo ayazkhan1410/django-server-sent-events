@@ -16,6 +16,7 @@ class ProfileSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
+            "owner",  # set by the view to the user's admin
             "created_by",
             "created_at",
             "updated_at",

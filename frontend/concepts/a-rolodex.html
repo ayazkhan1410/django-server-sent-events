@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SSE Lab, concept A: Rolodex</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  /* Direction
+     Product: a shared watchlist of public profiles a small team follows, updated live for everyone.
+     Character: tactile, orderly, quick.
+     World: a reporter's desk and the rolodex of sources on it.
+     Moment: the rolodex itself, one ruled index card per profile, flipped in 3D.
+     Signature: the index tab cut into each card, naming the platform. */
+  :root {
+    --page: #eceef1; --surface: #ffffff; --raised: #f3f4f6; --line: rgb(21 23 26 / 0.09);
+    --text: #15171a; --text-2: #4f545c; --muted: #6f747d;
+    --accent: #2b4ed2; --accent-ink: #2443b8;
+    --paper: #fbfbf8; --rule: #cfdbec; --margin: #d9534a;
+    --neg: #c8322b; --pos: #1d8a52;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --f: "Familjen Grotesk", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 15px/22px var(--f); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  [hidden] { display: none !important; }
+
+  /* chrome */
+  .top { height: 60px; display: flex; align-items: center; gap: 32px; padding: 0 32px; }
+  .wordmark { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .wordmark svg { width: 20px; height: 20px; }
+  .nav { display: flex; gap: 4px; }
+  .nav a { text-decoration: none; color: var(--text-2); padding: 6px 12px; border-radius: 8px; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .nav a:hover { color: var(--text); }
+  .nav a[aria-current] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); }
+  .who { margin-left: auto; display: flex; align-items: center; gap: 16px; color: var(--text-2); font-size: 14px; }
+  .live-ind { display: flex; align-items: center; gap: 8px; }
+  .live-ind i { width: 8px; height: 8px; border-radius: 50%; background: #a9adb4; }
+  .live-ind[data-state="live"] i { background: var(--pos); }
+  .live-ind[data-state="wait"] i { background: #c98a12; }
+  .btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; gap: 8px; transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease); }
+  .btn:hover { border-color: rgb(21 23 26 / 0.2); }
+  .btn:active { transform: scale(0.98); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-ink); }
+  .btn.quiet { border-color: transparent; background: none; color: var(--text-2); }
+  .btn.quiet:hover { background: var(--raised); color: var(--text); }
+  .btn.danger:hover { color: var(--neg); border-color: rgb(200 50 43 / 0.4); }
+  .btn.sm { height: 32px; padding: 0 10px; font-size: 14px; }
+
+  main { max-width: 1440px; margin: 0 auto; padding: 8px 32px 64px; }
+
+  /* desk: rolodex + detail */
+  .desk { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); background: var(--surface); border-radius: 20px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); overflow: hidden; min-height: 520px; }
+  .stage { position: relative; background: var(--raised); perspective: 1500px; perspective-origin: 50% 20%; outline: none; touch-action: none; user-select: none; }
+  .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); outline: none; }
+  .ring { position: absolute; left: 50%; top: 74%; transform-style: preserve-3d; transform: rotateX(6deg); }
+  .card { --r: 26px; position: absolute; left: -220px; bottom: var(--r); width: 440px; height: 264px; border-radius: 10px;
+    background: var(--paper); box-shadow: 0 0 0 1px rgb(21 23 26 / 0.08);
+    background-image: linear-gradient(transparent 55px, var(--margin) 55px, var(--margin) 56.5px, transparent 56.5px),
+      repeating-linear-gradient(transparent 0 33px, var(--rule) 33px 34px);
+    background-position: 0 0, 0 56px; background-repeat: no-repeat, repeat;
+    transform-origin: 50% 100%; transition: transform 520ms var(--ease), filter 520ms var(--ease), opacity 360ms var(--ease);
+    cursor: pointer; backface-visibility: hidden; }
+  .card::before { content: ""; position: absolute; left: 50%; bottom: -10px; width: 56px; height: 14px; margin-left: -28px; border-radius: 0 0 28px 28px; background: var(--page); } /* the slot the ring runs through */
+  .tab { position: absolute; top: -22px; left: var(--tab-x, 20px); height: 24px; padding: 0 12px; border-radius: 6px 6px 0 0; background: var(--paper); box-shadow: 0 -1px 0 1px rgb(21 23 26 / 0.06); display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+  .tab svg { width: 12px; height: 12px; }
+  .card .body { padding: 18px 22px 0; transition: opacity 300ms var(--ease); }
+  .card h3 { margin: 0; height: 38px; font-size: 24px; line-height: 32px; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card p { margin: 0; height: 34px; line-height: 34px; font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card.past .body, .card.past .tab { opacity: 0; }
+  .card.far { pointer-events: none; }
+  .rod { position: absolute; left: -270px; width: 540px; height: 10px; top: -5px; border-radius: 5px; background: linear-gradient(#c3c7cd, #8d939b 60%, #b4b9c0); transform: translateZ(0); }
+  .rod::before, .rod::after { content: ""; position: absolute; top: -17px; width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #d5d8dd, #8f959d 70%); box-shadow: 0 6px 12px rgb(0 0 0 / 0.12); }
+  .rod::before { left: -30px; } .rod::after { right: -30px; }
+  .flip { position: absolute; left: 24px; bottom: 20px; display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; }
+  .flip .btn { width: 36px; padding: 0; justify-content: center; }
+  .flip span { min-width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+  .hint { position: absolute; right: 24px; bottom: 26px; font-size: 13px; color: var(--muted); }
+  kbd { font: 12px var(--f); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--surface); color: var(--text-2); }
+
+  .detail { padding: 40px 40px 32px; display: flex; flex-direction: column; }
+  .detail .plat { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; }
+  .detail .plat svg { width: 16px; height: 16px; }
+  .detail h1 { font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -0.02em; margin: 12px 0 8px; overflow-wrap: anywhere; }
+  .detail .url { color: var(--accent-ink); text-decoration: none; display: inline-flex; gap: 6px; align-items: center; font-size: 15px; overflow-wrap: anywhere; }
+  .detail .url:hover { text-decoration: underline; }
+  .facts { margin: 24px 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 24px; font-size: 14px; }
+  .facts dt { color: var(--muted); } .facts dd { margin: 0; }
+  .actions { display: flex; gap: 8px; }
+  .edit { display: flex; gap: 8px; margin: 24px 0; }
+  .field { flex: 1; min-width: 0; height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; background: var(--surface); outline: none; transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease); }
+  .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(43 78 210 / 0.15); }
+  .add { margin-top: auto; padding-top: 24px; border-top: 1px solid var(--line); }
+  .add label { display: block; font-weight: 500; margin-bottom: 8px; }
+  .add form { display: flex; gap: 8px; }
+  .add .btn { height: 40px; }
+  .err { color: var(--neg); font-size: 13px; min-height: 20px; margin: 6px 0 0; }
+
+  /* below the desk */
+  .lower { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+  .panel { background: var(--surface); border-radius: 16px; padding: 20px 24px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); }
+  .panel h2 { font-size: 16px; font-weight: 500; margin: 0 0 8px; display: flex; justify-content: space-between; }
+  .panel h2 span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows li { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); font-size: 14px; }
+  .rows li:first-child { border-top: 0; }
+  .src { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; cursor: pointer; min-height: 44px; border-radius: 6px; }
+  .src svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+  .src b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .src small { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .src[aria-current] b { color: var(--accent-ink); }
+  .src:hover b { text-decoration: underline; }
+  .member { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .role { font-size: 13px; color: var(--muted); }
+  .role.admin { color: var(--accent-ink); }
+  .role.inactive { color: var(--neg); }
+  .member-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 12px; }
+
+  /* live page */
+  .live { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; }
+  .conn h2 { margin-bottom: 16px; }
+  .state { display: flex; align-items: center; gap: 10px; font-size: 20px; line-height: 28px; margin-bottom: 16px; }
+  .state i { width: 10px; height: 10px; border-radius: 50%; background: #a9adb4; }
+  .state[data-state="live"] i { background: var(--pos); }
+  .state[data-state="wait"] i { background: #c98a12; }
+  .conn .btn { width: 100%; justify-content: center; }
+  .conn h3 { font-size: 14px; font-weight: 500; margin: 24px 0 8px; }
+  .chans { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chans span { font-size: 13px; padding: 2px 8px; border-radius: 6px; background: var(--raised); color: var(--text-2); }
+  .conn p { font-size: 13px; color: var(--muted); margin: 16px 0 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+  th { text-align: left; font-weight: 400; color: var(--muted); font-size: 13px; padding: 0 0 8px; }
+  td { border-top: 1px solid var(--line); padding: 10px 0; vertical-align: top; }
+  td:first-child { width: 96px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  td:nth-child(2) { width: 150px; }
+  td code { font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-2); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev { display: inline-flex; align-items: center; gap: 6px; }
+  .ev i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+  .ev[data-e="connected"] i { background: var(--pos); }
+  .ev[data-e^="profile"] i { background: var(--accent); }
+  .empty { color: var(--muted); text-align: center; padding: 48px 0; }
+  tr.new td { animation: rise 360ms var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(-6px); } }
+
+  /* sign in: the form is an index card */
+  .auth { min-height: calc(100vh - 60px); display: grid; place-items: center; padding: 24px; }
+  .auth form { position: relative; width: 420px; max-width: 100%; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px rgb(21 23 26 / 0.08), 0 8px 24px rgb(0 0 0 / 0.06);
+    padding: 20px 28px 28px; background-image: linear-gradient(transparent 63px, var(--margin) 63px, var(--margin) 64.5px, transparent 64.5px), repeating-linear-gradient(transparent 0 39px, var(--rule) 39px 40px); background-position: 0 0, 0 64px; background-repeat: no-repeat, repeat; }
+  .auth .tab { left: 28px; }
+  .auth h1 { font-size: 24px; line-height: 40px; font-weight: 500; margin: 0 0 4px; }
+  .auth label { display: block; font-size: 13px; color: var(--muted); line-height: 20px; }
+  .auth input { display: block; width: 100%; height: 40px; border: 0; background: transparent; outline: none; font-size: 16px; padding: 0; margin-bottom: 0; }
+  .auth input:focus { box-shadow: inset 0 -2px 0 var(--accent); }
+  .auth .btn { width: 100%; justify-content: center; height: 44px; margin-top: 20px; }
+  .auth .switch { text-align: center; font-size: 14px; color: var(--text-2); margin: 16px 0 0; }
+  .link { background: none; border: 0; padding: 0; color: var(--accent-ink); text-decoration: underline; }
+
+  @media (max-width: 960px) {
+    .top { gap: 16px; padding: 0 16px; } .who .email { display: none; }
+    main { padding: 8px 16px 48px; }
+    .desk, .lower, .live { grid-template-columns: minmax(0, 1fr); }
+    .wordmark, .nav a, .btn { white-space: nowrap; } #live-text { display: none; }
+    .stage { height: 380px; } .ring { transform: rotateX(6deg) scale(0.82); }
+    .detail { padding: 28px 24px; } .detail h1 { font-size: 32px; line-height: 36px; }
+    .hint { display: none; } .member-form { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) { .ring { transform: rotateX(6deg) scale(0.7) !important; } .wordmark, #signout { font-size: 0; gap: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="wordmark"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="5" width="16" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="5" y="2.5" width="5" height="3" rx="1" fill="currentColor"/></svg>SSE Lab</span>
+  <nav class="nav" id="nav" aria-label="Main"><a href="#profiles">Profiles</a><a href="#live">Live events</a></nav>
+  <div class="who" id="who">
+    <span class="live-ind" id="live-ind" data-state="off"><i></i><span id="live-text">Offline</span></span>
+    <span class="email" id="me"></span>
+    <button class="btn quiet sm" id="signout">Sign out</button>
+  </div>
+</header>
+
+<section class="auth" id="auth" hidden>
+  <form id="auth-form" novalidate>
+    <span class="tab">SSE Lab</span>
+    <h1 id="auth-title">Sign in</h1>
+    <label>Email<input name="email" type="email" autocomplete="email" required /></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
+    <p class="err" id="auth-err" role="alert"></p>
+    <button class="btn primary" id="auth-submit">Sign in</button>
+    <p class="switch"><span id="switch-text">No account yet?</span> <button type="button" class="link" id="auth-switch">Create one</button></p>
+  </form>
+</section>
+
+<main id="app">
+  <div id="page-profiles">
+    <section class="desk" aria-label="Profiles">
+      <div class="stage" id="stage" tabindex="0" aria-label="Rolodex of profiles. Use the arrow keys to flip.">
+        <div class="ring" id="ring" aria-hidden="true"><div class="rod"></div></div>
+        <div class="flip">
+          <button class="btn" id="prev" aria-label="Previous profile"></button>
+          <span id="pos" aria-live="polite"></span>
+          <button class="btn" id="next" aria-label="Next profile"></button>
+        </div>
+        <span class="hint">Flip with <kbd>↑</kbd> <kbd>↓</kbd> or scroll</span>
+      </div>
+
+      <div class="detail" id="detail">
+        <div id="view">
+          <div class="plat" id="d-plat"></div>
+          <h1 id="d-handle"></h1>
+          <a class="url" id="d-url" target="_blank" rel="noopener"></a>
+          <dl class="facts"><dt>Added by</dt><dd id="d-by"></dd><dt>Added</dt><dd id="d-when"></dd></dl>
+          <div class="actions"><button class="btn" id="edit"></button><button class="btn danger" id="del"></button></div>
+        </div>
+        <form class="edit" id="edit-form" hidden novalidate>
+          <input class="field" name="url" type="url" required aria-label="Profile URL" />
+          <button class="btn primary">Save</button><button class="btn" type="button" id="cancel">Cancel</button>
+        </form>
+        <p class="err" id="edit-err" role="alert"></p>
+        <div id="none" hidden><h1>No profiles yet</h1><p style="color:var(--text-2)">Add the first profile your team should follow.</p></div>
+
+        <div class="add">
+          <label for="add-url">Add a profile</label>
+          <form id="add" novalidate>
+            <input class="field" id="add-url" name="url" type="url" required placeholder="https://linkedin.com/in/your-name" />
+            <button class="btn primary" id="add-btn"></button>
+          </form>
+          <p class="err" id="add-err" role="alert"></p>
+        </div>
+      </div>
+    </section>
+
+    <div class="lower">
+      <section class="panel"><h2>All profiles <span id="p-count"></span></h2><ul class="rows" id="list"></ul></section>
+      <section class="panel">
+        <h2>Team members <span id="t-count"></span></h2>
+        <ul class="rows" id="team"></ul>
+        <form class="member-form" id="member-form" hidden novalidate>
+          <input class="field" name="email" type="email" placeholder="name@company.com" aria-label="Member email" autocomplete="off" />
+          <input class="field" name="password" type="password" placeholder="Password, 8+ characters" aria-label="Member password" autocomplete="new-password" />
+          <button class="btn primary">Add member</button>
+        </form>
+        <p class="err" id="member-err" role="alert"></p>
+      </section>
+    </div>
+  </div>
+
+  <div id="page-live" class="live" hidden>
+    <section class="panel conn">
+      <h2>Connection</h2>
+      <div class="state" id="state" data-state="off"><i></i><span id="status">Disconnected</span></div>
+      <button class="btn primary" id="toggle">Connect</button>
+      <h3>Channels</h3>
+      <div class="chans" id="chans"><span>Connect to see your channels</span></div>
+      <p>Heartbeat every 15 s. Reconnects after 3 s if the line drops.</p>
+    </section>
+    <section class="panel">
+      <h2>Live events <span><span id="e-count">0</span> <button class="link" id="clear" style="margin-left:12px">Clear</button></span></h2>
+      <table><thead><tr><th>Time</th><th>Event</th><th>Payload</th></tr></thead><tbody id="events"></tbody></table>
+      <p class="empty" id="e-empty">Connect to start receiving events</p>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import { me, team, profiles, parse, platformName, nameOf, emailOf, when, clock, fakeStream, icon, mark, esc } from "./data.js";
+const $ = (id) => document.getElementById(id);
+let cur = 0, stream = null, events = 0, signedIn = true;
+
+$("signout").innerHTML = icon("logout") + "Sign out";
+$("prev").innerHTML = icon("left", 18); $("next").innerHTML = icon("right", 18);
+$("edit").innerHTML = icon("pencil") + "Edit"; $("del").innerHTML = icon("trash") + "Delete";
+$("add-btn").innerHTML = icon("plus") + "Add profile";
+$("me").textContent = me.email;
+
+// --- rolodex ---
+// Fanned card file: cards ahead stand behind and above the open one, cards already read fold forward.
+function pose(d) {
+  if (d === 0) return "translate3d(0, 0, 0)";
+  if (d > 0) { const k = Math.min(d, 6); return `translate3d(0, ${-k * 18}px, ${-k * 30}px) rotateX(${k * 4}deg)`; }
+  return `translate3d(0, 24px, 60px) rotateX(-88deg)`;
+}
+function drawRing() {
+  const ring = $("ring"), rod = ring.querySelector(".rod");
+  ring.querySelectorAll(".card").forEach((c) => c.remove());
+  profiles.forEach((p, i) => {
+    const { platform, handle, host } = parse(p.profile_url);
+    const c = document.createElement("div");
+    c.className = "card"; c.dataset.i = i;
+    c.style.setProperty("--tab-x", `${20 + (i % 4) * 96}px`);
+    c.innerHTML = `<span class="tab">${mark[platform]}${platformName[platform]}</span>
+      <div class="body"><h3>${esc(handle)}</h3><p>${esc(host + new URL(p.profile_url).pathname)}</p><p>Added by ${esc(nameOf(p.created_by))}</p><p>${when(p.created_at)}</p></div>`;
+    c.onclick = () => go(i);
+    ring.insertBefore(c, rod);
+  });
+  place();
+}
+function place() {
+  document.querySelectorAll(".card").forEach((c) => {
+    const d = +c.dataset.i - cur;
+    c.style.transform = pose(d);
+    c.style.zIndex = 100 - Math.abs(d);
+    c.style.filter = d > 0 ? `brightness(${1 - Math.min(d, 6) * 0.03})` : "";
+    c.style.opacity = d < 0 || d > 6 ? 0 : 1;
+    c.classList.toggle("past", d < 0);
+    c.classList.toggle("far", d < 0 || d > 6);
+  });
+  $("pos").textContent = profiles.length ? `${cur + 1} of ${profiles.length}` : "Empty";
+  showDetail();
+}
+function go(i) { cur = Math.max(0, Math.min(profiles.length - 1, i)); place(); renderList(); }
+$("prev").onclick = () => go(cur - 1);
+$("next").onclick = () => go(cur + 1);
+$("stage").onkeydown = (e) => {
+  if (["ArrowDown", "ArrowRight"].includes(e.key)) { go(cur + 1); e.preventDefault(); }
+  if (["ArrowUp", "ArrowLeft"].includes(e.key)) { go(cur - 1); e.preventDefault(); }
+};
+let wheelLock = 0;
+$("stage").addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (Date.now() < wheelLock || Math.abs(e.deltaY) < 4) return;
+  wheelLock = Date.now() + 160; go(cur + Math.sign(e.deltaY));
+}, { passive: false });
+let dragY = null;
+$("stage").onpointerdown = (e) => { dragY = e.clientY; };
+window.addEventListener("pointerup", () => (dragY = null));
+$("stage").onpointermove = (e) => {
+  if (dragY === null) return;
+  const dy = e.clientY - dragY;
+  if (Math.abs(dy) > 40) { go(cur + (dy < 0 ? 1 : -1)); dragY = e.clientY; }
+};
+
+// --- detail ---
+function showDetail() {
+  const p = profiles[cur];
+  $("view").hidden = !p; $("none").hidden = !!p; $("edit-form").hidden = true; $("edit-err").textContent = "";
+  if (!p) return;
+  const { platform, handle } = parse(p.profile_url);
+  $("d-plat").innerHTML = `${mark[platform]}${platformName[platform]}`;
+  $("d-handle").textContent = handle;
+  $("d-url").innerHTML = `${esc(p.profile_url.replace(/^https:\/\//, ""))}${icon("external", 14)}`;
+  $("d-url").href = p.profile_url;
+  $("d-by").textContent = p.created_by === me.id ? "You" : emailOf(p.created_by);
+  $("d-when").textContent = when(p.created_at);
+}
+$("edit").onclick = () => {
+  const f = $("edit-form"); f.hidden = false; $("view").hidden = true;
+  f.url.value = profiles[cur].profile_url; f.url.focus();
+};
+$("cancel").onclick = showDetail;
+$("edit-form").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target;
+  if (!f.url.checkValidity()) return ($("edit-err").textContent = "Enter a full URL, starting with https://");
+  profiles[cur].profile_url = f.url.value;
+  stream?.emit("profile_updated", profiles[cur]);
+  drawRing(); renderList();
+};
+$("del").onclick = () => {
+  const p = profiles[cur];
+  if (!confirm(`Delete ${p.profile_url}? This can't be undone.`)) return;
+  profiles.splice(cur, 1);
+  stream?.emit("profile_deleted", { id: p.id });
+  cur = Math.min(cur, profiles.length - 1); drawRing(); renderList();
+};
+$("add").oninput = () => ($("add-err").textContent = "");
+$("add").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target;
+  if (!f.url.checkValidity()) return ($("add-err").textContent = "Enter a full URL, starting with https://");
+  const p = { id: Date.now(), profile_url: f.url.value, created_by: me.id, created_at: new Date().toISOString() };
+  profiles.push(p); f.reset(); $("add-err").textContent = "";
+  stream?.emit("profile_created", p);
+  drawRing(); go(profiles.length - 1);
+};
+
+// --- lists ---
+function renderList() {
+  $("p-count").textContent = profiles.length;
+  $("list").innerHTML = profiles.map((p, i) => { const { platform, handle } = parse(p.profile_url);
+    return `<li><button class="src" data-i="${i}" ${i === cur ? 'aria-current="true"' : ""}>${mark[platform]}<b>${esc(handle)}</b><small>${esc(nameOf(p.created_by))}, ${when(p.created_at)}</small></button></li>`; }).join("");
+  $("list").querySelectorAll(".src").forEach((b) => (b.onclick = () => { go(+b.dataset.i); $("stage").focus({ preventScroll: true }); }));
+}
+function renderTeam() {
+  const admin = me.user_type === "admin";
+  $("t-count").textContent = team.length;
+  $("member-form").hidden = !admin;
+  $("team").innerHTML = team.map((u) => {
+    const role = u.user_type === "admin" ? "admin" : u.is_active ? "member" : "inactive";
+    const tools = admin && u.user_type !== "admin"
+      ? `<button class="btn sm" data-act="toggle" data-id="${u.id}">${u.is_active ? "Deactivate" : "Activate"}</button><button class="btn sm danger" data-act="remove" data-id="${u.id}">Remove</button>` : "";
+    return `<li><span class="member">${esc(u.email)}${u.id === me.id ? " (you)" : ""}</span><span class="role ${role}">${role[0].toUpperCase() + role.slice(1)}</span>${tools}</li>`;
+  }).join("");
+  $("team").querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => {
+    const u = team.find((x) => x.id === +b.dataset.id);
+    if (b.dataset.act === "toggle") u.is_active = !u.is_active;
+    else if (confirm(`Remove ${u.email}? Their account is deleted and can't be restored.`)) team.splice(team.indexOf(u), 1);
+    renderTeam();
+  }));
+}
+$("member-form").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target;
+  if (!f.email.checkValidity() || !f.email.value || f.password.value.length < 8) return ($("member-err").textContent = "Enter an email and a password of 8+ characters.");
+  team.push({ id: Date.now(), email: f.email.value, user_type: "member", is_active: true }); f.reset(); $("member-err").textContent = ""; renderTeam();
+};
+
+// --- live ---
+function logEvent(name, data) {
+  if (name === "connected") $("chans").innerHTML = data.channels.map((c) => `<span>${esc(c)}</span>`).join("");
+  if (name === "profile_created" && data.created_by !== me.id) { drawRing(); renderList(); }
+  const tr = document.createElement("tr"); tr.className = "new";
+  tr.innerHTML = `<td>${clock()}</td><td><span class="ev" data-e="${name}"><i></i>${name}</span></td><td><code title="${esc(JSON.stringify(data, null, 2))}">${esc(JSON.stringify(data))}</code></td>`;
+  $("events").prepend(tr);
+  $("e-count").textContent = ++events; $("e-empty").hidden = true;
+}
+function setStatus(s) {
+  const state = s === "connected" ? "live" : s === "disconnected" ? "off" : "wait";
+  const label = s[0].toUpperCase() + s.slice(1);
+  $("status").textContent = label; $("state").dataset.state = state;
+  $("live-ind").dataset.state = state; $("live-text").textContent = state === "live" ? "Live" : state === "off" ? "Offline" : label;
+  $("toggle").textContent = state === "off" ? "Connect" : "Disconnect";
+}
+$("toggle").onclick = () => { if (stream) { stream.close(); stream = null; } else stream = fakeStream({ onEvent: logEvent, onStatus: setStatus }); };
+$("clear").onclick = () => { $("events").replaceChildren(); events = 0; $("e-count").textContent = 0; $("e-empty").hidden = false; };
+
+// --- auth + routing ---
+let mode = "signin";
+$("auth-switch").onclick = () => {
+  mode = mode === "signin" ? "signup" : "signin"; const up = mode === "signup";
+  $("auth-title").textContent = $("auth-submit").textContent = up ? "Create account" : "Sign in";
+  $("switch-text").textContent = up ? "Already have an account?" : "No account yet?";
+  $("auth-switch").textContent = up ? "Sign in" : "Create one"; $("auth-err").textContent = "";
+};
+$("auth-form").onsubmit = (e) => {
+  e.preventDefault();
+  const f = e.target;
+  if (!f.email.checkValidity() || !f.email.value || !f.password.value) return ($("auth-err").textContent = "Enter your email and password.");
+  signedIn = true; f.reset(); route(); if (!stream) $("toggle").click();
+};
+$("signout").onclick = () => { if (stream) $("toggle").click(); signedIn = false; route(); };
+function route() {
+  $("auth").hidden = signedIn; $("app").hidden = !signedIn; $("nav").hidden = !signedIn; $("who").hidden = !signedIn;
+  const page = location.hash === "#live" ? "live" : "profiles";
+  $("page-profiles").hidden = page !== "profiles"; $("page-live").hidden = page !== "live";
+  document.querySelectorAll("#nav a").forEach((a) => a.toggleAttribute("aria-current", a.hash === `#${page}`));
+}
+addEventListener("hashchange", route);
+drawRing(); renderList(); renderTeam(); route(); $("toggle").click();
+</script>
+</body>
+</html>

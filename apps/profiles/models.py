@@ -2,7 +2,7 @@ from django.db import models
 
 
 class Profile(models.Model):
-    owner = models.OneToOneField(
+    owner = models.ForeignKey(
         "accounts.CustomUser",
         on_delete=models.CASCADE,
         related_name="profile",

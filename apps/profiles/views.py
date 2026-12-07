@@ -1,5 +1,3 @@
-import django_eventstream
-
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 
@@ -11,14 +9,16 @@ from rest_framework.views import APIView
 from apps.profiles.models import Profile
 from apps.profiles.serializers import ProfileSerializer
 from apps.realtime.channels import get_admin_channel, get_admin_user
+from apps.realtime.publishers import publish
 
 
 class ProfileListCreateAPIView(APIView):
     def get(self, request: Request) -> Response:
+        # Only the profiles of the user's admin team.
         profiles = Profile.objects.select_related(
             "owner",
             "created_by",
-        ).all()
+        ).filter(owner=get_admin_user(user=request.user))
         serializer = ProfileSerializer(profiles, many=True)
         return Response(serializer.data)
 
@@ -44,11 +44,13 @@ class ProfileListCreateAPIView(APIView):
             channel = get_admin_channel(admin)
 
             transaction.on_commit(
-                lambda: django_eventstream.send_event(
+                lambda: publish(
                     channel,
                     "profile_created",
                     {
                         "profile_id": profile.id,
+                        "profile_url": profile.profile_url,
+                        "created_by": request.user.email,
                         "action": "created",
                     },
                 )
@@ -62,8 +64,11 @@ class ProfileListCreateAPIView(APIView):
 
 class ProfileDetailAPIView(APIView):
     def get_object(self, pk: int) -> Profile:
+        # Only the user's admin team: another team's profile is a 404.
         return get_object_or_404(
-            Profile.objects.select_related("owner", "created_by"),
+            Profile.objects.select_related("owner", "created_by").filter(
+                owner=get_admin_user(user=self.request.user)
+            ),
             pk=pk,
         )
 
