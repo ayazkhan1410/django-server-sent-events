@@ -13,6 +13,18 @@ services:
       retries: 15
 
   # ========================
+  # redis
+  # ========================
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15
+
+  # ========================
   # backend
   # uvicorn because SSE
   # ========================
@@ -22,13 +34,17 @@ services:
     environment:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
     ports: ["8000:8000"]
     volumes: [".:/app"]  # your code is live inside the container
     depends_on:
       db: { condition: service_healthy }
+      redis: { condition: service_healthy }
 
 # ========================
 # volumes
 # ========================
 volumes:
   pgdata:
+  redisdata:

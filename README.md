@@ -9,15 +9,18 @@ that team sees it straight away. People on other teams see nothing.
 ## The idea in one picture
 
 ```
- Browser A (Admin)                 Django backend                 Browser B (team member)
- ─────────────────                 ──────────────                 ───────────────────────
- POST /api/profiles/  ───────────▶  save the profile
-                                    send_event("admin-101",
-                                      "profile_created", {...})
-                                            │
-                                            ▼
-          ◀──── SSE: profile_created ───────┴─────── SSE: profile_created ────▶
-                (open EventSource)                    (open EventSource)
+ Browser A (Admin)          Django backend            Redis           Browser B (team)
+ ─────────────────          ──────────────            ─────           ────────────────
+ POST /api/profiles/ ─────▶ save the profile
+                            send_event("admin-101",
+                              "profile_created", {...})
+                                    │
+                                    ▼
+                              publish ──────────────▶ events_channel
+                                    │                     │
+                                    ▼                     ▼
+          ◀──── SSE: profile_created ─┴── worker queues ──┴── SSE: profile_created ────▶
+                (open EventSource)                              (open EventSource)
 ```
 
 ### What is Server-Sent Events (SSE)?
@@ -51,6 +54,7 @@ The backend owns the data and decides **who hears about what**.
 | `apps/realtime/channels.py` | `TeamChannelManager` decides which channel each user listens on. Admin 101 and the users they created all share the channel `admin-101`. |
 | `django-eventstream` | The library that runs the SSE endpoint and delivers events (`send_event`). |
 | PostgreSQL | Stores everything. It runs in its own container. |
+| Redis | Carries events between backend workers (`EVENTSTREAM_REDIS`). Needed when more than one process serves SSE. |
 
 Events the backend sends:
 
@@ -84,10 +88,13 @@ The frontend shows the data and **listens** for events.
    not logged in, you get no channel.
 4. A teammate creates a profile with `POST /api/profiles/`.
 5. The view saves it, then calls
-   `send_event("admin-101", "profile_created", {...})`.
-6. django-eventstream writes that event to every open connection on
+   `send_event("admin-101", "profile_created", {...})` inside
+   `transaction.on_commit(...)`.
+6. With Redis configured, `send_event` publishes that message to Redis
+   (`events_channel`). Each backend worker subscribed to Redis receives it.
+7. django-eventstream puts the event into every open SSE connection on
    `admin-101`.
-7. Each teammate's `sse.js` receives it, and `main.js` refreshes the list.
+8. Each teammate's `sse.js` receives it, and `main.js` refreshes the list.
 
 ## Set up and run
 
@@ -115,21 +122,21 @@ docker compose up -d --build
 docker compose logs -f backend
 ```
 
-This starts Postgres, waits until it is healthy, runs migrations and starts
-Django at http://localhost:8000. Your code is mounted into the container, so
-saving a file reloads the server.
+This starts **Postgres**, **Redis**, and the **backend**. It waits until
+Postgres and Redis are healthy, runs migrations, and starts Django at
+http://localhost:8000. Your code is mounted into the container, so saving a
+file reloads the server.
 
 Useful commands:
 
 ```bash
 docker compose restart backend     # after changing .env, or if reload hangs
-docker compose down                # stop everything (the database is kept)
+docker compose down                # stop everything (volumes are kept)
 ```
 
 Rebuild with `--build` after changing `requirements/requirements.txt`.
 
-Postgres is published on **localhost:5433** (not 5432), so it won't clash
-with a Postgres already installed on your machine.
+Postgres is on **localhost:5433** (not 5432). Redis is on **localhost:6379**.
 
 ### 3. Frontend (terminal 2)
 
@@ -206,17 +213,111 @@ docker compose exec backend python manage.py test
 flake8                             # max line length 79, see .flake8
 ```
 
+## Redis (already set up in this project)
+
+Redis is how events leave one backend process and reach every worker that
+has open SSE connections. You do **not** write Redis code in your views —
+`django_eventstream.send_event(...)` does that when `EVENTSTREAM_REDIS` is set.
+
+### What we needed to do (checklist)
+
+These steps are already done in this repo. Use the list to understand or to
+recreate them in another project.
+
+1. **Install the Python package**
+   - Add `redis` to `requirements/requirements.txt`
+   - Rebuild the backend image so the package is inside the container:
+     `docker compose up -d --build backend`
+
+2. **Run Redis in Docker Compose**
+   - Add a `redis` service (`redis:7-alpine`) in `docker-compose.yml`
+   - Publish port `6379`, add a healthcheck (`redis-cli ping`)
+   - Make `backend` `depends_on` Redis (healthy)
+   - Pass `REDIS_HOST=redis` and `REDIS_PORT=6379` into the backend service
+     (inside Compose the hostname is the service name `redis`)
+
+3. **Local env vars for host machine**
+   - In `.env` (for tools running on your laptop, not in Compose):
+
+     ```
+     REDIS_HOST=localhost
+     REDIS_PORT=6379
+     REDIS_DB=0
+     ```
+
+4. **Point django-eventstream at Redis**
+   - In `config/settings.py`:
+
+     ```python
+     EVENTSTREAM_REDIS = {
+         "host": os.environ.get("REDIS_HOST", "localhost"),
+         "port": int(os.environ.get("REDIS_PORT", "6379")),
+         "db": int(os.environ.get("REDIS_DB", "0")),
+     }
+     ```
+
+5. **Keep publishing the same way in views**
+   - Still call `django_eventstream.send_event(channel, event_name, data)`
+     inside `transaction.on_commit(...)`
+   - No custom Redis client is required for normal SSE delivery
+
+6. **Keep the stream URL on django-eventstream**
+   - `path("api/realtime/stream/", include(django_eventstream.urls))`
+   - Frontend: `new EventSource("/api/realtime/stream/")`
+
+### Confirm Redis is working
+
+```bash
+# 1) Redis container answers
+docker compose exec redis redis-cli ping
+# expect: PONG
+
+# 2) Backend can connect with EVENTSTREAM_REDIS
+docker compose exec backend python -c "
+import os
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+import django
+django.setup()
+from django.conf import settings
+import redis
+print(redis.Redis(**settings.EVENTSTREAM_REDIS).ping())
+print(settings.EVENTSTREAM_REDIS)
+"
+# expect: True and host=redis (inside Docker)
+
+# 3) Watch live publishes while you create/update/delete a profile in the UI
+docker compose exec redis redis-cli SUBSCRIBE events_channel
+# expect: JSON messages when send_event runs
+```
+
+### When Redis matters
+
+| Setup | What happens |
+|-------|--------------|
+| One uvicorn process (this Dockerfile today) | Redis still works; you may not notice a difference vs in-memory. |
+| Several workers / several backend containers | Redis is required so worker A's `send_event` reaches SSE clients on worker B. |
+
+### Mental model
+
+```
+PostgreSQL          stores the profile
+on_commit           waits until the save really succeeded
+send_event          publishes the event
+Redis               distributes the event across workers
+django-eventstream  fills each open SSE connection
+EventSource         receives the event in the browser
+```
+
 ## Things to know
 
 - **Reload hangs on "Waiting for connections to close".** An open SSE
   connection keeps uvicorn from reloading. Run
   `docker compose restart backend`.
-- **One backend process only.** Events are kept in memory. If you run
-  several workers, set `EVENTSTREAM_REDIS` in settings so they share events
-  through Redis (`redis` is already in the requirements).
+- **Redis is configured.** With `EVENTSTREAM_REDIS` set, `send_event` goes
+  through Redis. That prepares you for more than one worker later.
 
 ## Ideas to build next
 
 - Replay missed events after a reconnect (`Last-Event-ID`)
 - A personal channel per user (`user-<id>`) for private notifications
-- Redis, so you can run more than one worker
+- Run uvicorn with more than one worker and confirm Redis fan-out
