@@ -51,9 +51,9 @@ The backend owns the data and decides **who hears about what**.
 |------|--------------|
 | `apps/accounts` | Users: sign up, sign in, sign out, `me`. Anyone who signs up becomes an **admin**. An admin can create **users** for their team (`created_by`). |
 | `apps/profiles` | Profile API (create, list, update, delete). After each change is saved, it sends an SSE event to the team. |
-| `apps/realtime/channels.py` | `TeamChannelManager` decides which channel each user listens on. Admin 101 and the users they created all share the channel `admin-101`. |
+| `apps/realtime/channels.py` | `TeamChannelManager` decides which channel each user listens on. Admin 101 and the users they created all share the channel `admin-101`. Only **active** members can read it. |
 | `django-eventstream` | The library that runs the SSE endpoint and delivers events (`send_event`). |
-| PostgreSQL | Stores everything. It runs in its own container. |
+| PostgreSQL | Stores everything. It also keeps every SSE event for 24 hours (`EVENTSTREAM_STORAGE_CLASS`), so missed events can be replayed. |
 | Redis | Carries events between backend workers (`EVENTSTREAM_REDIS`). Needed when more than one process serves SSE. |
 
 Events the backend sends:
@@ -67,6 +67,15 @@ Events the backend sends:
 Events are sent inside `transaction.on_commit(...)`, so the browser is told
 only after the data is really in the database.
 
+Events django-eventstream sends on its own:
+
+| Event | When |
+|-------|------|
+| `stream-open` | the connection is ready (empty data) |
+| `keep-alive` | every 20 seconds while nothing happens, so proxies don't close the connection |
+| `stream-reset` | you were away longer than storage keeps events (24h), so missed events can't be replayed |
+| `stream-error` | you are not allowed on the channel, for example `{"condition": "forbidden"}` when an admin removes you |
+
 ### Frontend (Vite + plain JavaScript)
 
 The frontend shows the data and **listens** for events.
@@ -74,7 +83,7 @@ The frontend shows the data and **listens** for events.
 | File | What it does |
 |------|--------------|
 | `frontend/src/sse.js` | Opens the `EventSource` and passes each event to the page. |
-| `frontend/src/main.js` | The app: sign in, team, profiles, the live event log. When an event arrives, it reloads the profile list. |
+| `frontend/src/main.js` | The app: sign in, team, profiles, the live event log. When an event arrives, it reloads the profile list. On `stream-reset` it reloads the list; on `stream-error` it closes the connection and shows "disconnected". |
 | `frontend/src/ribbon.js` | The timeline strip that shows recent events. |
 | `frontend/vite.config.js` | Sends `/api/...` requests to the backend at `localhost:8000`. The browser sees one origin, so session cookies and CSRF just work. |
 
@@ -95,6 +104,11 @@ The frontend shows the data and **listens** for events.
 7. django-eventstream puts the event into every open SSE connection on
    `admin-101`.
 8. Each teammate's `sse.js` receives it, and `main.js` refreshes the list.
+
+Every event has an id, for example `id: admin-101:7`. If a teammate's
+connection drops, the browser reconnects by itself and sends the last id it
+saw (`Last-Event-ID`). The library then replays everything they missed from
+Postgres.
 
 ## Set up and run
 
@@ -124,13 +138,14 @@ docker compose logs -f backend
 
 This starts **Postgres**, **Redis**, and the **backend**. It waits until
 Postgres and Redis are healthy, runs migrations, and starts Django at
-http://localhost:8000. Your code is mounted into the container, so saving a
-file reloads the server.
+http://localhost:8000. Your code is mounted into the container, but the
+server does **not** auto-reload. After changing Python code, run
+`docker compose restart backend`.
 
 Useful commands:
 
 ```bash
-docker compose restart backend     # after changing .env, or if reload hangs
+docker compose restart backend     # after changing Python code or .env
 docker compose down                # stop everything (volumes are kept)
 ```
 
@@ -212,6 +227,60 @@ docker compose exec backend python manage.py test
 ```bash
 flake8                             # max line length 79, see .flake8
 ```
+
+## Reliability: replay and kicking members
+
+Two features from django-eventstream make the realtime part more robust.
+Both use the library's built-in tools; there is no custom code for them.
+
+### 1. Missed events are replayed
+
+`config/settings.py`:
+
+```python
+EVENTSTREAM_STORAGE_CLASS = "django_eventstream.storage.DjangoModelStorage"
+```
+
+- Each event is saved in Postgres **before** it is sent, and gets an id.
+- The library's tables come from `python manage.py migrate`, which the
+  Dockerfile runs on every start.
+- After a reconnect the browser sends `Last-Event-ID` automatically, and the
+  missed events arrive. `sse.js` needs no extra code for this.
+- Events older than 24 hours are deleted. A client away for longer gets
+  `stream-reset`, and the frontend reloads the profile list.
+
+### 2. Removed members are kicked off the stream
+
+Permissions are checked when a stream **starts**. Without extra work, a
+member the admin deactivates or deletes would keep receiving team events on
+the connection they already have open.
+
+- `TeamChannelManager.can_read_channel` returns `False` for inactive users.
+- `apps/accounts/views.py` calls the library's `channel_permission_changed`
+  after an admin edits a member (`put` / `patch`) and before deleting one:
+
+  ```python
+  from django_eventstream import channel_permission_changed
+
+  channel = TeamChannelManager.get_admin_channel(user)
+  channel_permission_changed(user, channel)
+  ```
+
+- The library asks `can_read_channel` again. If the answer is no, the open
+  stream gets `stream-error` (`forbidden`) and is closed. The frontend stops
+  and shows "disconnected".
+- New connections are blocked anyway: Django won't log in an inactive user.
+
+**Why the backend runs one worker.** The kick only reaches streams in the
+same process; Redis carries events, not kicks. The Dockerfile runs
+`uvicorn --workers 1`. One async worker can hold many SSE connections, so
+that's plenty here. With several workers, the kick needs Pushpin (GRIP).
+
+### Try it
+
+1. Sign in as a member in one browser and click **Connect**.
+2. As the admin in another browser, deactivate or delete that member.
+3. The member's window switches to "disconnected" at once.
 
 ## Redis (already set up in this project)
 
@@ -295,14 +364,14 @@ docker compose exec redis redis-cli SUBSCRIBE events_channel
 | Setup | What happens |
 |-------|--------------|
 | One uvicorn process (this Dockerfile today) | Redis still works; you may not notice a difference vs in-memory. |
-| Several workers / several backend containers | Redis is required so worker A's `send_event` reaches SSE clients on worker B. |
+| Several workers / several backend containers | Redis is required so worker A's `send_event` reaches SSE clients on worker B. The kick (`channel_permission_changed`) would also need Pushpin, see above. |
 
 ### Mental model
 
 ```
 PostgreSQL          stores the profile
 on_commit           waits until the save really succeeded
-send_event          publishes the event
+send_event          saves the event (24h, for replay) and publishes it
 Redis               distributes the event across workers
 django-eventstream  fills each open SSE connection
 EventSource         receives the event in the browser
@@ -310,14 +379,14 @@ EventSource         receives the event in the browser
 
 ## Things to know
 
-- **Reload hangs on "Waiting for connections to close".** An open SSE
-  connection keeps uvicorn from reloading. Run
-  `docker compose restart backend`.
+- **No auto-reload.** After changing Python code, run
+  `docker compose restart backend`. Open SSE connections are closed and
+  browsers reconnect by themselves, replaying what they missed.
+- **One worker on purpose.** See "Why the backend runs one worker" above.
 - **Redis is configured.** With `EVENTSTREAM_REDIS` set, `send_event` goes
   through Redis. That prepares you for more than one worker later.
 
 ## Ideas to build next
 
-- Replay missed events after a reconnect (`Last-Event-ID`)
 - A personal channel per user (`user-<id>`) for private notifications
-- Run uvicorn with more than one worker and confirm Redis fan-out
+- Pushpin (GRIP), so you can run several workers and still kick members
