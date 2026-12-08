@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "django_eventstream",
     "apps.accounts",
     "apps.profiles",
     "apps.realtime",
@@ -120,3 +121,6 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
 }
+
+# django-eventstream: which channels each user may listen on.
+EVENTSTREAM_CHANNELMANAGER_CLASS = "apps.realtime.channels.TeamChannelManager"

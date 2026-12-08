@@ -137,7 +137,7 @@ $("toggle").addEventListener("click", () => {
   setStatus("connecting…");
   // Add the event names your backend publishes to this list.
   stream = connectStream({
-    events: ["connected", "profile_created"],
+    events: ["profile_created"],
     onEvent: logEvent,
     onStatus: setStatus,
   });

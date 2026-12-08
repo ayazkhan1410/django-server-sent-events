@@ -1,3 +1,5 @@
+import django_eventstream
+
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 
@@ -8,8 +10,7 @@ from rest_framework.views import APIView
 
 from apps.profiles.models import Profile
 from apps.profiles.serializers import ProfileSerializer
-from apps.realtime.channels import get_admin_channel, get_admin_user
-from apps.realtime.publishers import publish
+from apps.realtime.channels import TeamChannelManager
 
 
 class ProfileListCreateAPIView(APIView):
@@ -18,15 +19,31 @@ class ProfileListCreateAPIView(APIView):
         profiles = Profile.objects.select_related(
             "owner",
             "created_by",
-        ).filter(owner=get_admin_user(user=request.user))
+        ).filter(owner=TeamChannelManager.get_admin_user(user=request.user))
         serializer = ProfileSerializer(profiles, many=True)
         return Response(serializer.data)
 
     def post(self, request: Request) -> Response:
+        """
+        Create a profile, then notify everyone on the admin team via SSE.
+
+        Example flow (User 102 belongs to Admin 101):
+          1. Validate payload.
+          2. Resolve Admin 101 from the request user.
+          3. Save Profile in PostgreSQL (owner=Admin 101).
+          4. After commit, send "profile_created" on channel "admin-101".
+          5. Manager pushes that frame into each open SSE queue for admin-101.
+          6. Each browser's EventSource receives the event.
+
+        Who receives it?
+          - Admin 101, User 102, User 103 — IF they are already connected to
+            GET /api/realtime/stream/ and subscribed to "admin-101".
+        """
         serializer = ProfileSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        admin = get_admin_user(user=request.user)
+        # Step 1: resolve the team owner (Admin 101 for User 102).
+        admin = TeamChannelManager.get_admin_user(user=request.user)
 
         if not admin:
             return Response(
@@ -35,16 +52,20 @@ class ProfileListCreateAPIView(APIView):
             )
 
         with transaction.atomic():
+            # Step 2: persist in PostgreSQL.
             profile = Profile.objects.create(
                 owner=admin,
                 created_by=request.user,
                 **serializer.validated_data,
             )
 
-            channel = get_admin_channel(admin)
+            # Step 3: team channel e.g. "admin-101".
+            channel = TeamChannelManager.get_admin_channel(admin)
 
+            # Step 4: wait until the DB commit succeeds, then send.
+            # Why on_commit? so we never notify about a rolled-back profile.
             transaction.on_commit(
-                lambda: publish(
+                lambda: django_eventstream.send_event(
                     channel,
                     "profile_created",
                     {
@@ -56,6 +77,8 @@ class ProfileListCreateAPIView(APIView):
                 )
             )
 
+        # HTTP response returns here; SSE delivery happens separately
+        # through open /api/realtime/stream/ connections.
         return Response(
             ProfileSerializer(profile).data,
             status=status.HTTP_201_CREATED,
@@ -67,7 +90,7 @@ class ProfileDetailAPIView(APIView):
         # Only the user's admin team: another team's profile is a 404.
         return get_object_or_404(
             Profile.objects.select_related("owner", "created_by").filter(
-                owner=get_admin_user(user=self.request.user)
+                owner=TeamChannelManager.get_admin_user(user=self.request.user)
             ),
             pk=pk,
         )
