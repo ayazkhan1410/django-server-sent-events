@@ -32,28 +32,22 @@ every 15 s (visible with curl: `curl -N localhost:8000/api/realtime/stream/`).
 Settings are in `config/settings.py` and read `.env`. Postgres is exposed on
 localhost:5433 (not 5432) so it won't clash with a local install.
 
-## The realtime app
+## Realtime (django-eventstream)
 
-| File | What it does |
-|---|---|
-| `views.py` | `GET /api/realtime/stream/`: async streaming response, heartbeat, cleanup on disconnect |
-| `publishers.py` | `format_sse()` (the wire format) and `publish(channel, event, data)` |
-| `managers.py` | Fans each message out to every open connection on a channel |
-| `channels.py` | Channel names: `broadcast`, and `user:<id>` for logged-in users |
+SSE is handled by [django-eventstream](https://github.com/fanout/django-eventstream).
 
-To push an event, call this from any of your views:
+- `GET /api/realtime/stream/` is the library's stream endpoint (see `config/urls.py`).
+- `apps/realtime/channels.py` has `TeamChannelManager`: each logged-in user
+  listens on their team channel `admin-<id>` and can't read other teams.
+- To send an event, call this from a view:
 
 ```python
-from apps.realtime.channels import BROADCAST
-from apps.realtime.publishers import publish
+import django_eventstream
 
-publish(BROADCAST, "something.happened", {"hello": "world"})
+django_eventstream.send_event("admin-101", "profile_created", {"profile_id": 1})
 ```
 
-Then add `"something.happened"` to the `events` list in `frontend/src/main.js`.
-
-Note: `publish` only reaches streams in the same server process, so calling
-it from `manage.py shell` won't reach the browser.
+Then add the event name to the `events` list in `frontend/src/main.js`.
 
 ## Checks
 
@@ -67,4 +61,4 @@ flake8                             # max line length 79, see .flake8
 - Auth (`accounts`): log in with a session cookie, which `EventSource` sends
   automatically, then use the `user:<id>` channel
 - `Last-Event-ID` replay after reconnect
-- Redis pub/sub in place of the in-memory manager, for several workers
+- `EVENTSTREAM_REDIS` setting, so events work across several workers

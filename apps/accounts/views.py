@@ -15,13 +15,13 @@ from apps.accounts.serializers import (
     SignInSerializer,
     SignUpSerializer,
 )
-from apps.realtime.channels import get_admin_user
+from apps.realtime.channels import TeamChannelManager
 
 
 class CustomUserListCreateAPIView(APIView):
     def get(self, request: Request) -> Response:
         # Only the user's admin team: the admin and the users they created.
-        admin = get_admin_user(request.user)
+        admin = TeamChannelManager.get_admin_user(request.user)
         if not admin:
             return Response([])
         users = CustomUser.objects.select_related("created_by").filter(
@@ -57,7 +57,7 @@ class CustomUserListCreateAPIView(APIView):
 class CustomUserDetailAPIView(APIView):
     def get_object(self, pk: int) -> CustomUser:
         # Only the user's admin team: another team's user is a 404.
-        admin = get_admin_user(self.request.user)
+        admin = TeamChannelManager.get_admin_user(self.request.user)
         return get_object_or_404(
             CustomUser.objects.select_related("created_by").filter(
                 Q(id=admin.id) | Q(created_by=admin)
