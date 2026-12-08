@@ -151,6 +151,11 @@ REST_FRAMEWORK = {
 }
 
 # ========================
-# django-eventstream
+# django-eventstream / redis
 # ========================
 EVENTSTREAM_CHANNELMANAGER_CLASS = "apps.realtime.channels.TeamChannelManager"
+EVENTSTREAM_REDIS = {
+    "host": os.environ.get("REDIS_HOST", "localhost"),
+    "port": int(os.environ.get("REDIS_PORT", "6379")),
+    "db": int(os.environ.get("REDIS_DB", "0")),
+}
