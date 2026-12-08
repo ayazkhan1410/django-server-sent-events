@@ -159,3 +159,10 @@ EVENTSTREAM_REDIS = {
     "port": int(os.environ.get("REDIS_PORT", "6379")),
     "db": int(os.environ.get("REDIS_DB", "0")),
 }
+# Save every event in Postgres (kept 24h) and give it an id. On reconnect
+# the browser sends Last-Event-ID by itself and missed events are replayed.
+EVENTSTREAM_STORAGE_CLASS = "django_eventstream.storage.DjangoModelStorage"
+# NEW: save every event in Postgres (kept 24h) and give it an id.
+# On reconnect the browser sends Last-Event-ID by itself and the
+# library replays whatever it missed.
+EVENTSTREAM_STORAGE_CLASS = "django_eventstream.storage.DjangoModelStorage"

@@ -101,6 +101,15 @@ const ribbon = createRibbon($("ribbon"), $("tip"), { label: ribbonLabel });
 $("theme").setAttribute("aria-label", document.documentElement.dataset.theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
 
 function logEvent(name, data) {
+  // Kicked or refused by the server: stop for good. The library rejects a
+  // reconnect after stream-error anyway (HTTP 400).
+  if (name === "stream-error") {
+    stream?.close();
+    stream = null;
+    setStatus("disconnected");
+  }
+  // Missed events could not be replayed: reload the whole list.
+  if (name === "stream-reset") loadProfiles();
   if (name === "connected") renderChannels(data.channels);
   // Any profile change by anyone in the team: refetch the list.
   // On delete there is nothing to flash — just reload.
@@ -147,7 +156,12 @@ $("toggle").addEventListener("click", () => {
   setStatus("connecting…");
   // Add the event names your backend publishes to this list.
   stream = connectStream({
-    events: ["profile_created", "profile_updated", "profile_deleted"],
+    events: [
+      "profile_created", "profile_updated", "profile_deleted",
+      // Sent by django-eventstream itself:
+      "stream-reset", // away longer than storage keeps (24h)
+      "stream-error", // e.g. {"condition": "forbidden"} when kicked
+    ],
     onEvent: logEvent,
     onStatus: setStatus,
   });

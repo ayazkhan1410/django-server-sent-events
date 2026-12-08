@@ -29,5 +29,10 @@ class TeamChannelManager(DefaultChannelManager):
         return {channel} if channel else set()
 
     def can_read_channel(self, user, channel):
-        # Only members of a team may read that team's channel.
-        return user is not None and channel == self.get_admin_channel(user)
+        # Only ACTIVE members of a team may read that team's channel.
+        # is_active lets channel_permission_changed() kick deactivated users.
+        return (
+            user is not None
+            and user.is_active
+            and channel == self.get_admin_channel(user)
+        )
