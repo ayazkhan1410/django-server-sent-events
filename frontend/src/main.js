@@ -90,6 +90,10 @@ const ribbonLabel = (name, data) => {
   if (name === "profile_deleted") {
     return `Profile #${data.profile_id} removed`;
   }
+  if (name === "profile_updated") {
+    const who = data.updated_by === me?.email ? "You" : String(data.updated_by ?? "Someone").split("@")[0];
+    return `${who} updated ${parseUrl(data.profile_url).handle}`;
+  }
   if (name === "connected") return "Connected";
   return name[0].toUpperCase() + name.slice(1);
 };
@@ -143,7 +147,7 @@ $("toggle").addEventListener("click", () => {
   setStatus("connecting…");
   // Add the event names your backend publishes to this list.
   stream = connectStream({
-    events: ["profile_created", "profile_deleted"],
+    events: ["profile_created", "profile_updated", "profile_deleted"],
     onEvent: logEvent,
     onStatus: setStatus,
   });
