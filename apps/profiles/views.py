@@ -123,5 +123,25 @@ class ProfileDetailAPIView(APIView):
 
     def delete(self, request: Request, pk: int) -> Response:
         profile = self.get_object(pk)
-        profile.delete()
+        admin = TeamChannelManager.get_admin_user(user=request.user)
+
+        if not admin:
+            return Response(
+                {"detail": "Admin account not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        profile_id = profile.id
+        channel = TeamChannelManager.get_admin_channel(admin)
+
+        with transaction.atomic():
+            profile.delete()
+            transaction.on_commit(
+                lambda: django_eventstream.send_event(
+                    channel,
+                    "profile_deleted",
+                    {"profile_id": profile_id},
+                )
+            )
+
         return Response(status=status.HTTP_204_NO_CONTENT)
