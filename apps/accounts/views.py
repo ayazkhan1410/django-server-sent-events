@@ -3,6 +3,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django_eventstream import channel_permission_changed
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
@@ -85,6 +86,10 @@ class CustomUserDetailAPIView(APIView):
         if password:
             user.set_password(password)
         user.save()
+        # Re-check access to the team channel: if they were deactivated or
+        # moved team, their open stream is closed. Otherwise nothing happens.
+        channel = TeamChannelManager.get_admin_channel(user)
+        channel_permission_changed(user, channel)
         return Response(CustomUserSerializer(user).data)
 
     def patch(self, request: Request, pk: int) -> Response:
@@ -107,6 +112,10 @@ class CustomUserDetailAPIView(APIView):
         if password:
             user.set_password(password)
         user.save()
+        # Re-check access to the team channel: if they were deactivated or
+        # moved team, their open stream is closed. Otherwise nothing happens.
+        channel = TeamChannelManager.get_admin_channel(user)
+        channel_permission_changed(user, channel)
         return Response(CustomUserSerializer(user).data)
 
     def delete(self, request: Request, pk: int) -> Response:
@@ -116,6 +125,11 @@ class CustomUserDetailAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
         user = self.get_object(pk)
+        # Kick first: after delete() user.id is None, and the library finds
+        # the open stream by user.id.
+        channel = TeamChannelManager.get_admin_channel(user)
+        user.is_active = False  # in memory only, so can_read_channel says no
+        channel_permission_changed(user, channel)
         user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
