@@ -1,4 +1,7 @@
 services:
+  # ========================
+  # postgres
+  # ========================
   db:
     image: postgres:17-alpine
     env_file: .env  # the image reads POSTGRES_DB/USER/PASSWORD from it
@@ -9,6 +12,10 @@ services:
       interval: 2s
       retries: 15
 
+  # ========================
+  # backend
+  # uvicorn because SSE
+  # ========================
   backend:
     build: .
     env_file: .env
@@ -20,5 +27,8 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+# ========================
+# volumes
+# ========================
 volumes:
   pgdata:

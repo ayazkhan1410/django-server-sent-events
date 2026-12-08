@@ -3,6 +3,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+# ========================
+# core / env
+# ========================
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
@@ -18,6 +21,9 @@ CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:5173",
 ]
 
+# ========================
+# apps
+# ========================
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -32,6 +38,9 @@ INSTALLED_APPS = [
     "apps.realtime",
 ]
 
+# ========================
+# middleware
+# ========================
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -42,10 +51,17 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
+# ========================
+# urls / asgi / wsgi
+# uvicorn because SSE
+# ========================
 ROOT_URLCONF = "config.urls"
 ASGI_APPLICATION = "config.asgi.application"
 WSGI_APPLICATION = "config.wsgi.application"
 
+# ========================
+# templates
+# ========================
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
@@ -61,6 +77,9 @@ TEMPLATES = [
     },
 ]
 
+# ========================
+# database
+# ========================
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -72,6 +91,9 @@ DATABASES = {
     }
 }
 
+# ========================
+# auth
+# ========================
 AUTH_USER_MODEL = "accounts.CustomUser"
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -101,6 +123,9 @@ AUTH_PASSWORD_VALIDATORS = [
     },
 ]
 
+# ========================
+# i18n / static / media
+# ========================
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Asia/Karachi"
 USE_I18N = True
@@ -111,8 +136,11 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# ========================
+# rest framework
 # Session cookies (not tokens): EventSource cannot send custom headers,
 # but it does send cookies. Vite proxies /api so FE and API share origin.
+# ========================
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
@@ -122,5 +150,7 @@ REST_FRAMEWORK = {
     ],
 }
 
-# django-eventstream: which channels each user may listen on.
+# ========================
+# django-eventstream
+# ========================
 EVENTSTREAM_CHANNELMANAGER_CLASS = "apps.realtime.channels.TeamChannelManager"
