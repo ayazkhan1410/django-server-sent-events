@@ -85,7 +85,7 @@ The frontend shows the data and **listens** for events.
 | `frontend/src/sse.js` | Opens the `EventSource` and passes each event to the page. |
 | `frontend/src/main.js` | The app: sign in, team, profiles, the live event log. When an event arrives, it reloads the profile list. On `stream-reset` it reloads the list; on `stream-error` it closes the connection and shows "disconnected". |
 | `frontend/src/ribbon.js` | The timeline strip that shows recent events. |
-| `frontend/vite.config.js` | Sends `/api/...` requests to the backend at `localhost:8000`. The browser sees one origin, so session cookies and CSRF just work. |
+| `frontend/vite.config.js` | Sends `/api/...` requests to the backend at `localhost:8000`. The browser sees one origin, so session cookies and CSRF just work. It also closes the browser's stream when Django restarts, so `EventSource` reconnects (see "Things to know"). |
 
 ## How a live update travels (step by step)
 
@@ -382,6 +382,24 @@ EventSource         receives the event in the browser
 - **No auto-reload.** After changing Python code, run
   `docker compose restart backend`. Open SSE connections are closed and
   browsers reconnect by themselves, replaying what they missed.
+- **The Vite proxy closes dead streams.** When Django restarts, the proxy
+  used to keep the browser's side of the stream open. The page kept saying
+  "Connected" but received nothing until you refreshed. `vite.config.js` now
+  ends the browser's stream when Django's side breaks:
+
+  ```js
+  configure: (proxy) => {
+    proxy.on("proxyRes", (proxyRes, req, res) => {
+      proxyRes.on("close", () => {
+        if (!proxyRes.complete) res.end();
+      });
+    });
+  },
+  ```
+
+  `EventSource` sees the stream end, reconnects within a few seconds and
+  replays missed events. This only affects local development; in production
+  a proxy like nginx closes the connection itself.
 - **One worker on purpose.** See "Why the backend runs one worker" above.
 - **Redis is configured.** With `EVENTSTREAM_REDIS` set, `send_event` goes
   through Redis. That prepares you for more than one worker later.
