@@ -123,13 +123,41 @@
           </form>
           <p id="error" class="err" role="alert"></p>
           <div class="table-card">
-            <table class="profiles">
-              <thead>
-                <tr><th>Profile</th><th class="c-platform">Platform</th><th class="c-by">Added by</th><th class="c-when">Added</th><th class="c-acts"><span class="sr">Actions</span></th></tr>
-              </thead>
-              <tbody id="profiles"></tbody>
-            </table>
+            <div class="table-scroll">
+              <table class="profiles">
+                <thead>
+                  <tr>
+                    <th class="c-num">#</th>
+                    <th>Profile</th>
+                    <th class="c-platform">Platform</th>
+                    <th class="c-by">Added by</th>
+                    <th class="c-when">Added</th>
+                    <th class="c-acts"><span class="sr">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody id="profiles"></tbody>
+              </table>
+            </div>
             <p id="profiles-empty" class="empty" hidden>No profiles yet. Paste a profile link above to add the first one.</p>
+            <nav id="pager" class="pager" aria-label="Profiles pages" hidden>
+              <button type="button" class="btn sm" id="page-prev" aria-label="Previous page">Previous</button>
+              <span id="page-info" class="page-info"></span>
+              <button type="button" class="btn sm" id="page-next" aria-label="Next page">Next</button>
+            </nav>
+          </div>
+        </div>
+
+        <!-- Modern delete confirmation (replaces browser confirm) -->
+        <div id="confirm" class="confirm" hidden>
+          <div class="confirm-scrim" id="confirm-scrim"></div>
+          <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-copy">
+            <h2 id="confirm-title">Delete this profile?</h2>
+            <p id="confirm-copy">This removes it for everyone on your team. You can’t undo this.</p>
+            <p id="confirm-target" class="confirm-target"></p>
+            <div class="confirm-actions">
+              <button type="button" class="btn" id="confirm-cancel">Cancel</button>
+              <button type="button" class="btn danger" id="confirm-ok">Delete</button>
+            </div>
           </div>
         </div>
 

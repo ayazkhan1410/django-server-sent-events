@@ -87,6 +87,9 @@ const ribbonLabel = (name, data) => {
     const who = data.created_by === me?.email ? "You" : String(data.created_by ?? "Someone").split("@")[0];
     return `${who} added ${parseUrl(data.profile_url).handle}`;
   }
+  if (name === "profile_deleted") {
+    return `Profile #${data.profile_id} removed`;
+  }
   if (name === "connected") return "Connected";
   return name[0].toUpperCase() + name.slice(1);
 };
@@ -96,7 +99,10 @@ $("theme").setAttribute("aria-label", document.documentElement.dataset.theme ===
 function logEvent(name, data) {
   if (name === "connected") renderChannels(data.channels);
   // Any profile change by anyone in the team: refetch the list.
-  if (name.startsWith("profile_")) loadProfiles(data.profile_id);
+  // On delete there is nothing to flash — just reload.
+  if (name.startsWith("profile_")) {
+    loadProfiles(name === "profile_deleted" ? undefined : data.profile_id);
+  }
   ribbon.push(name, data);
   const tag = el("span", { className: "tag" }, el("i"), name);
   tag.dataset.event = name;
@@ -137,7 +143,7 @@ $("toggle").addEventListener("click", () => {
   setStatus("connecting…");
   // Add the event names your backend publishes to this list.
   stream = connectStream({
-    events: ["profile_created"],
+    events: ["profile_created", "profile_deleted"],
     onEvent: logEvent,
     onStatus: setStatus,
   });
@@ -180,19 +186,101 @@ const when = (iso) =>
   new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 // --- profiles ---
+const PAGE_SIZE = 8;
+let profilesCache = [];
+let profilePage = 1;
+
+function askConfirm({ title, copy, target }) {
+  return new Promise((resolve) => {
+    const root = $("confirm");
+    $("confirm-title").textContent = title;
+    $("confirm-copy").textContent = copy;
+    $("confirm-target").textContent = target;
+    root.hidden = false;
+    $("confirm-ok").focus();
+
+    const finish = (ok) => {
+      root.hidden = true;
+      $("confirm-ok").onclick = null;
+      $("confirm-cancel").onclick = null;
+      $("confirm-scrim").onclick = null;
+      document.removeEventListener("keydown", onKey);
+      resolve(ok);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") finish(false);
+      if (e.key === "Enter") finish(true);
+    };
+    $("confirm-ok").onclick = () => finish(true);
+    $("confirm-cancel").onclick = () => finish(false);
+    $("confirm-scrim").onclick = () => finish(false);
+    document.addEventListener("keydown", onKey);
+  });
+}
+
+function totalPages() {
+  return Math.max(1, Math.ceil(profilesCache.length / PAGE_SIZE));
+}
+
+function renderPager() {
+  const pages = totalPages();
+  const show = profilesCache.length > PAGE_SIZE;
+  $("pager").hidden = !show;
+  if (!show) return;
+  if (profilePage > pages) profilePage = pages;
+  const start = (profilePage - 1) * PAGE_SIZE + 1;
+  const end = Math.min(profilePage * PAGE_SIZE, profilesCache.length);
+  $("page-info").textContent = `${start}–${end} of ${profilesCache.length}`;
+  $("page-prev").disabled = profilePage <= 1;
+  $("page-next").disabled = profilePage >= pages;
+}
+
+function renderProfiles(flashId) {
+  const pages = totalPages();
+  if (profilePage > pages) profilePage = pages;
+  const start = (profilePage - 1) * PAGE_SIZE;
+  const slice = profilesCache.slice(start, start + PAGE_SIZE);
+  $("profiles").replaceChildren(
+    ...slice.map((p, i) => profileRow(p, start + i + 1, i)),
+  );
+  $("profile-count").textContent = $("nav-profiles").textContent = profilesCache.length;
+  $("profiles-empty").hidden = profilesCache.length > 0;
+  renderPager();
+  if (flashId) {
+    const row = $("profiles").querySelector(`[data-id="${flashId}"]`);
+    row?.classList.add("flash");
+    row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+
 async function loadProfiles(flashId) {
   const res = await api("/api/profiles/");
   if (!res.ok) {
     $("error").textContent = errorText(res);
     return;
   }
-  $("profiles").replaceChildren(...res.data.map(profileRow));
-  $("profile-count").textContent = $("nav-profiles").textContent = res.data.length;
-  $("profiles-empty").hidden = res.data.length > 0;
-  if (flashId) $("profiles").querySelector(`[data-id="${flashId}"]`)?.classList.add("flash");
+  profilesCache = res.data;
+  if (flashId) {
+    const idx = profilesCache.findIndex((p) => p.id === flashId);
+    if (idx >= 0) profilePage = Math.floor(idx / PAGE_SIZE) + 1;
+  }
+  renderProfiles(flashId);
 }
 
-function profileRow(p) {
+$("page-prev").addEventListener("click", () => {
+  if (profilePage <= 1) return;
+  profilePage -= 1;
+  renderProfiles();
+  $("profiles").closest(".table-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
+});
+$("page-next").addEventListener("click", () => {
+  if (profilePage >= totalPages()) return;
+  profilePage += 1;
+  renderProfiles();
+  $("profiles").closest(".table-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+function profileRow(p, number, animIndex = 0) {
   const { platform, handle, short } = parseUrl(p.profile_url);
   const by = p.created_by ? (p.created_by === me.id ? "You" : emailOf(p.created_by)) : "Deleted user";
   const link = el("a", { href: p.profile_url ?? "#", textContent: handle, target: "_blank", rel: "noopener" });
@@ -205,7 +293,8 @@ function profileRow(p) {
   edit.setAttribute("aria-label", `Edit ${handle}`);
   const del = el("button", { className: "icon-btn danger", title: "Delete" }, svg(ICON.trash));
   del.setAttribute("aria-label", `Delete ${handle}`);
-  const row = el("tr", {},
+  const row = el("tr", { className: "row-in" },
+    el("td", { className: "c-num", textContent: String(number) }),
     el("td", {}, el("div", { className: "prof" }, el("span", { className: "pm" }, markIcon(platform)), text)),
     el("td", { className: "dim c-platform", textContent: PLATFORM[platform] }),
     el("td", { className: "dim c-by", textContent: by, title: by }),
@@ -213,6 +302,7 @@ function profileRow(p) {
     el("td", { className: "acts" }, edit, del),
   );
   row.dataset.id = p.id;
+  row.style.animationDelay = `${animIndex * 40}ms`;
 
   edit.onclick = () => {
     const input = el("input", { className: "field", type: "url", value: p.profile_url ?? "", required: true });
@@ -221,10 +311,10 @@ function profileRow(p) {
     const save = el("button", { className: "btn primary sm", textContent: "Save" });
     const cancel = el("button", { className: "btn sm", textContent: "Cancel", type: "button" });
     const form = el("form", { className: "row-edit", noValidate: true }, input, save, cancel);
-    row.replaceChildren(el("td", { colSpan: 5 }, form, err));
+    row.replaceChildren(el("td", { colSpan: 6 }, form, err));
     input.focus();
     input.oninput = () => (err.textContent = "");
-    cancel.onclick = () => row.replaceWith(profileRow(p));
+    cancel.onclick = () => row.replaceWith(profileRow(p, number, 0));
     form.onsubmit = async (e) => {
       e.preventDefault();
       if (!input.checkValidity()) {
@@ -238,10 +328,21 @@ function profileRow(p) {
   };
 
   del.onclick = async () => {
-    if (!confirm(`Delete ${p.profile_url || "this profile"}? This can't be undone.`)) return;
+    const ok = await askConfirm({
+      title: "Delete this profile?",
+      copy: "This removes it for everyone on your team. You can’t undo this.",
+      target: p.profile_url || handle,
+    });
+    if (!ok) return;
+    row.classList.add("row-out");
     const res = await api(`/api/profiles/${p.id}/`, undefined, "DELETE");
-    if (!res.ok) $("error").textContent = errorText(res);
-    else loadProfiles();
+    if (!res.ok) {
+      row.classList.remove("row-out");
+      $("error").textContent = errorText(res);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    loadProfiles();
   };
   return row;
 }
@@ -390,7 +491,10 @@ $("signout").addEventListener("click", async () => {
   await api("/api/accounts/signout/", {});
   $("clear").click();
   $("channels").replaceChildren(el("span", { textContent: "Connect to see your channels" }));
+  profilesCache = [];
+  profilePage = 1;
   $("profiles").replaceChildren();
+  $("pager").hidden = true;
   $("team").replaceChildren();
   setDrawer(false);
   setMode("signin");
