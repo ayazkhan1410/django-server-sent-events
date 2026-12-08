@@ -101,24 +101,72 @@ class ProfileDetailAPIView(APIView):
 
     def put(self, request: Request, pk: int) -> Response:
         profile = self.get_object(pk)
+        admin = TeamChannelManager.get_admin_user(user=request.user)
+
+        if not admin:
+            return Response(
+                {"detail": "Admin account not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = ProfileSerializer(profile, data=request.data)
         serializer.is_valid(raise_exception=True)
-        for attr, value in serializer.validated_data.items():
-            setattr(profile, attr, value)
-        profile.save()
+        channel = TeamChannelManager.get_admin_channel(admin)
+
+        with transaction.atomic():
+            for attr, value in serializer.validated_data.items():
+                setattr(profile, attr, value)
+            profile.save()
+            transaction.on_commit(
+                lambda: django_eventstream.send_event(
+                    channel,
+                    "profile_updated",
+                    {
+                        "profile_id": profile.id,
+                        "profile_url": profile.profile_url,
+                        "updated_by": request.user.email,
+                        "action": "updated",
+                    },
+                )
+            )
+
         return Response(ProfileSerializer(profile).data)
 
     def patch(self, request: Request, pk: int) -> Response:
         profile = self.get_object(pk)
+        admin = TeamChannelManager.get_admin_user(user=request.user)
+
+        if not admin:
+            return Response(
+                {"detail": "Admin account not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer = ProfileSerializer(
             profile,
             data=request.data,
             partial=True,
         )
         serializer.is_valid(raise_exception=True)
-        for attr, value in serializer.validated_data.items():
-            setattr(profile, attr, value)
-        profile.save()
+        channel = TeamChannelManager.get_admin_channel(admin)
+
+        with transaction.atomic():
+            for attr, value in serializer.validated_data.items():
+                setattr(profile, attr, value)
+            profile.save()
+            transaction.on_commit(
+                lambda: django_eventstream.send_event(
+                    channel,
+                    "profile_updated",
+                    {
+                        "profile_id": profile.id,
+                        "profile_url": profile.profile_url,
+                        "updated_by": request.user.email,
+                        "action": "updated",
+                    },
+                )
+            )
+
         return Response(ProfileSerializer(profile).data)
 
     def delete(self, request: Request, pk: int) -> Response:
