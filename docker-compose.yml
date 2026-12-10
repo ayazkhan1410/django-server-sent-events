@@ -38,6 +38,17 @@ services:
       REDIS_PORT: "6379"
     ports: ["8000:8000"]
     volumes: [".:/app"]  # your code is live inside the container
+    # Reload on file save. Short shutdown so an open SSE stream
+    # cannot hold the old process forever.
+    command: >
+      sh -c "python manage.py migrate --noinput
+      && uvicorn config.asgi:application
+      --host 0.0.0.0
+      --port 8000
+      --reload
+      --reload-dir apps
+      --reload-dir config
+      --timeout-graceful-shutdown 1"
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }

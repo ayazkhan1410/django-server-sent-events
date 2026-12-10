@@ -1,14 +1,21 @@
+from datetime import timedelta
+
 import django_eventstream
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils.timezone import now
 
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.profiles.models import Profile
+from apps.profiles.models import (
+    Profile,
+    ProfileSchedule,
+    ProfileScheduleStatus,
+)
 from apps.profiles.serializers import ProfileSerializer
 from apps.realtime.channels import TeamChannelManager
 
@@ -57,6 +64,15 @@ class ProfileListCreateAPIView(APIView):
                 owner=admin,
                 created_by=request.user,
                 **serializer.validated_data,
+            )
+
+            # Creating logs
+            started = now()
+            ProfileSchedule.objects.create(
+                profile=profile,
+                start_time=started,
+                end_time=started + timedelta(hours=1),
+                status=ProfileScheduleStatus.PROCESSING,
             )
 
             # Step 3: team channel e.g. "admin-101".

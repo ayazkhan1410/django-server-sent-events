@@ -1,6 +1,12 @@
 from django.db import models
 
 
+class ProfileScheduleStatus(models.TextChoices):
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
 class Profile(models.Model):
     owner = models.ForeignKey(
         "accounts.CustomUser",
@@ -20,3 +26,24 @@ class Profile(models.Model):
 
     def __str__(self) -> str:
         return self.owner.email
+
+
+class ProfileSchedule(models.Model):
+    profile = models.ForeignKey(
+        "profiles.Profile",
+        on_delete=models.CASCADE,
+        related_name="schedules",
+    )
+    start_time = models.DateTimeField()
+    end_time = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=255, choices=ProfileScheduleStatus.choices
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return (
+            f"{self.profile.owner.email} - "
+            f"{self.start_time} - {self.end_time}"
+        )
